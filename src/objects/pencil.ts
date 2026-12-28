@@ -86,8 +86,9 @@ function toPoints(path: string, x: number, z: number, scale: number): Point[] {
 }
 
 // A flick is over almost before you see it. These are in seconds.
-const SLIP_SECONDS = 0.05; // the tip shooting out from under the finger
-const RATTLE_SECONDS = 0.45; // the pencil clattering afterwards
+const SLIP_SECONDS = 0.045; // the tip shooting out from under the finger
+const FALL_SECONDS = 0.15; // the pencil dropping onto the page
+const SETTLE_SECONDS = 0.3; // a bounce or two
 
 export class Pencil {
   readonly model: THREE.Group;
@@ -99,7 +100,12 @@ export class Pencil {
   private heldLean: THREE.Vector3 | null = null;
   private lean = new THREE.Vector3(0, 1, 0); // from the tip towards the rubber
 
-  private slipping: { from: Point; direction: Point; length: number; ink: Ink; time: number; drawn: number } | null = null;
+  private slipping: {
+    from: Point; direction: Point; length: number; ink: Ink;
+    top: Point; // the finger holds the top still while the tip shoots out
+    aside: Point; // which way to fall, so the pencil does not land on its own mark
+    time: number; drawn: number;
+  } | null = null;
 
   // Progress through the current job
   private travel: { from: Pose; to: Pose; time: number; duration: number } | null = null;
@@ -165,10 +171,18 @@ export class Pencil {
     this.targetHeight = 0;
     this.heldLean = lean;
   }
+  // The top of the pencil, where the finger goes.
+  get top() {
+    const { x, y, z } = this.pose;
+    return this.lean.clone().normalize().multiplyScalar(LENGTH).add(new THREE.Vector3(x, y, z));
+  }
   // The finger wins: the tip slips and leaves a short, sudden mark.
-  slip(from: Point, direction: Point, length: number, ink: Ink) {
+  slip(from: Point, direction: Point, length: number, ink: Ink, right: THREE.Vector3) {
     this.target = null;
-    this.slipping = { from, direction, length, ink, time: 0, drawn: 0 };
+    const { x, z } = this.top;
+    const side = -direction.z * right.x + direction.x * right.z < 0 ? -1 : 1;
+    const aside = { x: -direction.z * side, z: direction.x * side };
+    this.slipping = { from, direction, length, ink, top: { x, z }, aside, time: 0, drawn: 0 };
   }
   // Leave the desk completely.
   leave() {
@@ -207,38 +221,48 @@ export class Pencil {
       this.pose.flip = mix(this.pose.flip, 0, pull);
       this.pose.rest = mix(this.pose.rest, 0, pull);
     }
-    this.lean.lerp(this.heldLean ?? this.usualLean(), 1 - Math.exp(-16 * dt));
+    this.lean.lerp(this.heldLean ?? this.usualLean(), 1 - Math.exp((this.heldLean ? -45 : -16) * dt));
     this.place();
   }
 
   private updateSlip(dt: number) {
     const slip = this.slipping!;
-    const { from, direction, length } = slip;
+    const { from, direction, length, top, aside } = slip;
     slip.time += dt;
 
-    // The mark: heavy where the finger pressed, thin where the tip left the paper.
-    const reached = length * Math.min(slip.time / SLIP_SECONDS, 1);
+    // The mark: a dark dot where the point was pressed in, then a scratch that thins out.
+    if (slip.drawn === 0) for (let i = 0; i < 40; i++) slip.ink.mark(from.x, from.z, 0.09, this.style.ink);
+    const reached = length * Math.min(slip.time / SLIP_SECONDS, 1) ** 2;
     for (; slip.drawn < reached; slip.drawn += 0.003) {
       const part = slip.drawn / length;
-      const sideways = Math.sin(slip.drawn * 31) * 0.006 + 0.05 * part ** 5; // a hook as it lets go
-      const x = from.x + direction.x * slip.drawn - direction.z * sideways;
-      const z = from.z + direction.z * slip.drawn + direction.x * sideways;
-      slip.ink.mark(x, z, mix(0.13, 0.03, part), this.style.ink);
+      if (part > 0.8 && part < 0.85) continue; // the tip skips just before it leaves the paper
+      const jitter = (Math.random() - 0.5) * 0.01;
+      const x = from.x + direction.x * slip.drawn - direction.z * jitter;
+      const z = from.z + direction.z * slip.drawn + direction.x * jitter;
+      slip.ink.mark(x, z, mix(0.1, 0.03, part), this.style.ink);
     }
+    this.pose.x = from.x + direction.x * reached;
+    this.pose.z = from.z + direction.z * reached;
 
-    // The tip jumps past the end of the mark, then the pencil rattles to a stop.
+    // While it slips, the top stays under the finger, so the pencil has to tip over.
+    const back = { x: top.x - this.pose.x, z: top.z - this.pose.z };
+    const tilted = Math.asin(Math.min(Math.hypot(back.x, back.z) / LENGTH, 1));
+
+    // Then nothing holds it up. It falls faster and faster, turning aside, and bounces.
     const after = Math.max(slip.time - SLIP_SECONDS, 0);
-    const calm = Math.exp(-after * 9);
-    const bounce = Math.abs(Math.sin(after * 26)) * calm;
-    const tip = reached + 0.35 * (1 - calm);
-    this.pose.x = from.x + direction.x * tip;
-    this.pose.z = from.z + direction.z * tip;
-    this.pose.y = this.surface.y + bounce * 0.4;
-    const fall = 0.42 + 0.5 * calm * Math.cos(after * 30); // how upright it is
-    const over = 1.3 * (1 - calm); // it topples sideways, so we can see the mark
-    this.lean.set(-direction.x * calm - direction.z * over, fall, -direction.z * calm + direction.x * over);
+    const fallen = Math.min(after / FALL_SECONDS, 1) ** 2;
+    const landed = Math.max(after - FALL_SECONDS, 0);
+    const bounce = 0.13 * Math.abs(Math.sin(landed * 21)) * Math.exp(-landed * 10);
+    const tilt = mix(tilted, Math.PI / 2, fallen) - bounce;
+    const turn = fallen * 1.15;
+    const flat = {
+      x: -direction.x * Math.cos(turn) + aside.x * Math.sin(turn),
+      z: -direction.z * Math.cos(turn) + aside.z * Math.sin(turn),
+    };
+    this.lean.set(flat.x * Math.sin(tilt), Math.cos(tilt), flat.z * Math.sin(tilt));
+    this.pose.y = this.surface.y + RADIUS * fallen;
     this.place();
-    if (after > RATTLE_SECONDS) this.slipping = null;
+    if (landed > SETTLE_SECONDS) this.slipping = null;
   }
 
   private usualLean() {

@@ -9,7 +9,8 @@ import { type Ball, type Point, attackingEnd } from "./rules";
 // lookZ: how far down the page we look. Looking past the middle leaves room for text at the top.
 const MENU = { angle: 89.9, width: 9.6, height: 13, lookZ: 0 };
 const PITCH = { angle: 62, width: 12.5, height: 13.6, lookZ: -0.45 };
-const KICK = { behind: 5.2, above: 4.6 }; // page units from the player
+// Page units from the player. A little to the left, so the upright pencil does not hide the goal.
+const KICK = { behind: 5.8, above: 4.8, left: 1.7 };
 
 const GLIDE = 4; // higher = faster camera
 const FADE_SECONDS = 0.16; // half of a cut: fade out, jump, fade in
@@ -112,7 +113,9 @@ export class View {
     const room = Math.max(1, 1.25 / this.camera.aspect); // step back in narrow windows
     const from = spot.clone().addScaledVector(forward, -KICK.behind * room);
     from.y = KICK.above * room;
-    return { from, to: spot.addScaledVector(forward, 1.9 + far * 0.17) }; // look up more when the goal is far
+    from.x += forward.z * KICK.left;
+    from.z -= forward.x * KICK.left;
+    return { from, to: spot.addScaledVector(forward, 2.5 + far * 0.15) }; // look up more when the goal is far
   }
 
   private distanceFor({ width, height }: typeof MENU) {

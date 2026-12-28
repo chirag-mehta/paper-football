@@ -2,6 +2,7 @@ import * as THREE from "three";
 import "@fontsource/patrick-hand";
 import { DOODLES, PITCH, letter, letterWidth, playerMark, wordWidth } from "./drawings";
 import { Aim } from "./objects/aim";
+import { Finger } from "./objects/finger";
 import { Guide, TEAM_COLORS } from "./objects/guide";
 import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { Paper } from "./objects/paper";
@@ -24,14 +25,14 @@ const OPENING = {
 };
 const PITCH_DRAWING_SPEED = 34;
 const FLICK = {
-  minimumPull: 0.3, // page units. Pull less than this and nothing happens.
-  fullPull: 1.8, // the pencil can't lean any further than this
-  shake: [0.6, 3.2], // degrees. How much the aim trembles at first, and after holding too long
-  strain: 2.5, // seconds of holding until it shakes the most
-  mark: 1, // how long a mark the flick leaves, in page units
+  build: 0.9, // seconds of pressing until the pencil slips
+  surprise: 0.2, // how much that varies, so you never know exactly when. 0 = always the same
+  tilt: [2, 12], // degrees from upright: just resting, and about to slip
+  shake: [0.2, 2.2], // degrees your aim trembles: just resting, and about to slip
+  mark: 0.65, // how long a mark it leaves, in page units
 };
 const RULER = {
-  wait: 0.55, // look at the mark first
+  wait: 0.75, // look at the mark first
   settle: 0.4, // the ruler arriving
   perUnit: 0.09, // reading along it, for every page unit
   pause: 0.5, // a moment to see what it hit
@@ -108,7 +109,8 @@ const teamPencils: Record<Team, Pencil> = {
 };
 
 scene.add(desk, notebook.group, page.group, planes.group, guide.group, aim.group, ruler.group);
-scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model);
+const fingers: Record<Team, Finger> = { 1: new Finger(TEAM_COLORS[1]), 2: new Finger(TEAM_COLORS[2]) };
+scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model, fingers[1].model, fingers[2].model);
 
 // --- Game state: the facts about the current game ---
 const game = {
@@ -119,9 +121,11 @@ const game = {
   players: [] as Player[],
   turn: 0, // how far through ORDER we are
   ball: kickOff(FIRST_KICK), // who has possession, and where
-  pullFrom: null as THREE.Vector2 | null, // where on the screen the finger went down
-  direction: null as Point | null, // which way the flick will go
-  held: 0, // seconds the pencil has been under strain
+  pressing: false,
+  pressure: 0, // from 0 up to the breaking point
+  breaking: 1, // the pressure at which the pencil slips this time
+  aimed: null as Point | null, // which way the mouse says
+  direction: null as Point | null, // which way the pencil will really go, with the trembling
   shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
@@ -246,7 +250,7 @@ function startTurn() {
   if (!team) {
     guide.finishPlacing();
     orderDots.hidden = true;
-    giveBall(kickOff(FIRST_KICK), "Kick off! Pull back and let go. Hold too long and it shakes");
+    giveBall(kickOff(FIRST_KICK), "Kick off! Point where you want to kick, then press and hold");
     return;
   }
 
@@ -279,17 +283,14 @@ renderer.domElement.addEventListener("pointerup", (event) => {
 });
 renderer.domElement.addEventListener("pointerdown", (event) => {
   trackMouse(event);
-  if (event.button === 0 && game.screen === "aiming" && view.ready) game.pullFrom = game.mouse;
+  if (event.button !== 0 || game.screen !== "aiming" || !view.ready) return;
+  game.pressing = true;
+  game.breaking = 1 + (Math.random() - 0.5) * 2 * FLICK.surprise;
 });
-// Listen on the whole window, so letting go anywhere counts.
-window.addEventListener("pointerup", () => {
-  if (game.screen === "aiming" && game.direction) flick(game.direction);
-  game.pullFrom = null;
-});
-window.addEventListener("pointercancel", () => {
-  game.pullFrom = null;
-  game.direction = null;
-});
+// Lift your finger before the pencil slips, and nothing happens.
+for (const lifted of ["pointerup", "pointercancel", "blur"]) {
+  window.addEventListener(lifted, () => (game.pressing = false));
+}
 
 function placePlayer() {
   const spot = onPage(game.mouse);
@@ -318,12 +319,15 @@ function giveBall(ball: Ball, message: string) {
   const { team } = ball;
   game.ball = ball;
   game.direction = null;
-  game.pullFrom = null;
+  game.aimed = null;
+  game.pressing = false;
+  game.pressure = 0;
   goTo("aiming");
 
   announceTurn(team, `${game.names[team]}'s turn`);
   hint.textContent = message;
   scoreText.hidden = false;
+  hud.classList.add("kicking");
   aim.possession(ball, team);
   teamPencils[otherTeam(team)].rest();
   view.kick(ball);
@@ -331,44 +335,43 @@ function giveBall(ball: Ball, message: string) {
 
 function updateAiming(dt: number) {
   const { team, x, z } = game.ball;
-  game.direction = null;
-  let strength = 0; // how far back the pencil is pulled, from 0 to 1
 
-  // Like a pool cue: pull back, and the line goes the opposite way.
-  // You can pull from anywhere. We pretend the finger started on the ball.
-  if (game.pullFrom && game.mouse) {
-    const ball = new THREE.Vector3(x, PAGE_Y, z).project(view.camera);
-    const finger = onPage(new THREE.Vector2(ball.x, ball.y).add(game.mouse).sub(game.pullFrom));
-    if (finger) {
-      const pull = { x: x - finger.x, z: z - finger.z };
-      const length = Math.hypot(pull.x, pull.z);
-      const direction = tremble({ x: pull.x / length, z: pull.z / length });
-      if (length > FLICK.minimumPull && !leavesPitchAtOnce(game.ball, direction)) {
-        game.direction = direction;
-        strength = Math.min(length / FLICK.fullPull, 1);
-      }
-    }
+  // The kick goes from the ball towards the mouse. How far away the mouse is makes no difference.
+  const mouse = onPage(game.mouse);
+  if (mouse) {
+    const far = Math.hypot(mouse.x - x, mouse.z - z);
+    const towards = { x: (mouse.x - x) / far, z: (mouse.z - z) / far };
+    game.aimed = far > 0.4 && !leavesPitchAtOnce(game.ball, towards) ? towards : null;
   }
 
-  const d = game.direction;
-  game.held = d ? game.held + dt : 0;
-  // The finger holds the top of the pencil, so the top tips towards the pull,
-  // and a little to the right so it does not hide the dots.
-  const tip = 0.25 + strength * 0.95;
-  const lean = d ? new THREE.Vector3(-d.x * tip, 0.8, -d.z * tip).add(view.onScreen(0.4, 0, 0)) : view.onScreen(0.55, 0.75, 0.55); // out of the way
-  teamPencils[team].hold(x, z, lean);
-  aim.point(d);
-  renderer.domElement.style.cursor = game.pullFrom ? "grabbing" : "grab";
+  // Pressure builds while you press, and is gone as soon as you stop.
+  const pushing = game.pressing && game.aimed;
+  game.pressure = Math.max(game.pressure + (pushing ? dt / FLICK.build : -dt / 0.15), 0);
+  const strain = Math.min(game.pressure / game.breaking, 1);
+
+  const d = game.aimed && tremble(game.aimed, strain);
+  game.direction = d && !leavesPitchAtOnce(game.ball, d) ? d : game.aimed;
+  aim.point(game.direction);
+
+  // The pencil stands almost upright, with its top tipped away from where the point will go.
+  const pencil = teamPencils[team];
+  const tilt = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(FLICK.tilt[0], FLICK.tilt[1], strain ** 2));
+  const lean = new THREE.Vector3(0, 1, 0);
+  if (d) lean.set(-d.x * Math.sin(tilt), Math.cos(tilt), -d.z * Math.sin(tilt));
+  pencil.hold(x, z, lean);
+  if (!pencil.busy) fingers[team].press(pencil.top, view.onScreen(0.8, 0, 0.6), strain);
+  renderer.domElement.style.cursor = game.aimed ? "crosshair" : "not-allowed";
+
+  if (game.direction && game.pressure >= game.breaking) flick(game.direction);
 }
 
-// The longer the finger presses, the more the pencil shakes. What you see is what you
-// get: the flick goes wherever the pencil is pointing at the moment you let go.
-function tremble({ x, z }: Point): Point {
+// Your hand trembles more as you press harder. There is no hidden luck: the kick goes
+// wherever the dots point at the moment the pencil slips.
+function tremble({ x, z }: Point, strain: number): Point {
   if (lessMotion.matches) return { x, z };
-  const strain = Math.min(game.held / FLICK.strain, 1);
   const degrees = THREE.MathUtils.lerp(FLICK.shake[0], FLICK.shake[1], strain ** 2);
   const t = game.time;
-  const wave = Math.sin(t * 9.1) * 0.55 + Math.sin(t * 23.7 + 1) * 0.3 + Math.sin(t * 61) * 0.15;
+  const wave = Math.sin(t * 11) * 0.5 + Math.sin(t * 37 + 1) * 0.2 + Math.sin(t * 66) * 0.3;
   const angle = THREE.MathUtils.degToRad(degrees * wave);
   return {
     x: x * Math.cos(angle) - z * Math.sin(angle),
@@ -384,9 +387,11 @@ function flick(direction: Point) {
   game.shot = { ...shot, start, direction, length, step: "mark" };
   goTo("shooting");
   hint.textContent = "";
+  game.pressing = false;
   aim.hide();
   renderer.domElement.style.cursor = "";
-  teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots);
+  teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots, view.onScreen(1, 0, 0));
+  fingers[team].letGo();
 }
 
 // First the mark, then the ruler, then read along the ruler to see where the ball went.
@@ -429,6 +434,7 @@ function finishShot({ result }: Shot) {
   game.ball = kickOff(otherTeam(scorer));
   goTo("goal");
   view.wholePitch();
+  hud.classList.remove("kicking");
   scoreText.hidden = true; // the note inside the cover is in view again
 }
 
@@ -483,6 +489,8 @@ function update(dt: number) {
   pencil.update(dt);
   teamPencils[1].update(dt);
   teamPencils[2].update(dt);
+  fingers[1].update(dt);
+  fingers[2].update(dt);
   guide.update(dt);
   aim.update(dt);
   ruler.update(dt);
