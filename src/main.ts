@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
+import type { Moment } from "./commentary";
 import { GOALS, PITCH, playerMark } from "./drawings";
 import { Intro } from "./intro";
 import { lineUp } from "./lineup";
@@ -280,6 +281,7 @@ function startPlacing() {
   goTo("placing");
   football.group.position.y = PAGE_Y + 0.02;
   sound.setMood("placing");
+  sound.say("placing");
   guide.show(game.names);
   hud.hidden = false;
   resetButton.hidden = false;
@@ -443,14 +445,15 @@ function updatePlacing(dt: number) {
 function startMatch(message: string) {
   game.passes = 0;
   followMatch();
-  blowWhistle(0.55);
+  blowWhistle("long");
+  sound.say("start");
   giveBall(game.ball, message);
 }
 
 // The banners, the tempo and the empty seats all depend on the score.
 function followMatch() {
   fans.follow(game.names, game.score, GOALS_TO_WIN);
-  sound.follow(game.names, game.score[1] + game.score[2]);
+  sound.follow(game.score[1] + game.score[2]);
 }
 function sing(team: Team | null) {
   sound.sing(team);
@@ -459,8 +462,8 @@ function sing(team: Team | null) {
 
 // The referee: a sound, and a little whistle that shakes on screen.
 const whistle = document.querySelector<HTMLDivElement>("#whistle")!;
-function blowWhistle(...blasts: number[]) {
-  sound.whistle(...blasts);
+function blowWhistle(kind: "short" | "long" | "end") {
+  sound.whistle(kind);
   whistle.classList.remove("blowing");
   void whistle.offsetWidth; // makes the browser notice, so the animation starts again
   whistle.classList.add("blowing");
@@ -486,6 +489,7 @@ function giveBall(ball: Ball, message: string) {
   const winning = chance && game.score[team] === GOALS_TO_WIN - 1;
   game.chance = winning ? 1 : chance ? 0.7 : ball.restart === "corner" ? 0.35 : 0;
   setPieces.prepare(ball, chance);
+  if (chance) sound.say(winning ? "winner" : "chance");
   const name = game.names[team];
   announceTurn(team, winning ? `${name}, this could win it!` : chance ? `${name}, a chance to score!` : `${name}'s turn`);
   hud.classList.toggle("chance", chance);
@@ -566,7 +570,9 @@ function updateAiming(dt: number) {
     sound.gasp();
   }
   const corner = game.ball.restart === "corner"; // everyone claps along to a corner
-  sound.clapping = !grabbed && (corner || game.time - game.touched > PATIENCE);
+  const waited = game.time - game.touched;
+  if (waited > PATIENCE && waited - dt <= PATIENCE) sound.say("waiting");
+  sound.clap(!grabbed && (corner || waited > PATIENCE));
 
   const leaning = lean.clone().add(tremble(game.pressure));
   const angle = leaning.length();
@@ -644,12 +650,14 @@ function flick(direction: Point) {
   fingers[team].letGo();
   feelTension(0);
   sing(null); // everyone watches the ball
+  sound.clap(false);
   sound.kick();
   sparks.snap(start, team);
   setPieces.release();
   sound.heart = 0;
   view.push = 0;
   const { onTarget: shooting } = game.shot;
+  if (shooting) sound.say("shot");
   sparks.puff(start, direction, shooting ? 1 : 0.4);
   view.jolt(direction, shooting ? 0.34 : 0.16);
   game.freeze = shooting ? FREEZE.shot : FREEZE.kick;
@@ -764,6 +772,8 @@ function arrive({ result, end }: Shot) {
     sparks.snap(end, result.scorer);
     football.hitNet(direction);
     sound.net();
+    sound.roar();
+    sayGoal(result.scorer);
     view.jolt(direction, 0.5);
     game.freeze = FREEZE.goal;
     return;
@@ -774,6 +784,9 @@ function arrive({ result, end }: Shot) {
     const saved = player?.keeper && !restart;
     shout(saved ? "Saved!" : restart ? "So close!" : team === game.ball.team ? "Still alive!" : "Blocked!", saved ? team : game.ball.team);
     sound.groan();
+    if (saved) sound.say("save");
+    else if (restart) sound.say("miss");
+    else if (team !== game.ball.team) sound.say("block");
     if (saved) fans.celebrate(team, 1.2);
     if (!restart) {
       sound.thud();
@@ -789,6 +802,20 @@ function arrive({ result, end }: Shot) {
   if (stolen) sparks.snap(player, team);
 }
 
+// The goal, who scored it, and what it does to the match.
+function sayGoal(scorer: Team) {
+  const other = otherTeam(scorer);
+  const goals = game.score[scorer] + 1; // it isn't on the scoreboard yet
+  const own = scorer !== game.ball.team;
+  const lines: Moment[] = [own ? "ownGoal" : "goal"];
+  if (goals < GOALS_TO_WIN) {
+    lines.push(scorer === 1 ? "bluesGoal" : "redsGoal");
+    if (goals === game.score[other]) lines.push("level");
+    else if (goals === game.score[other] + 1 && goals > 1) lines.push(scorer === 1 ? "bluesLead" : "redsLead");
+  }
+  sound.say(...lines);
+}
+
 // One or two big words that come and go.
 const shoutText = document.querySelector<HTMLDivElement>("#shout")!;
 function shout(words: string, team: Team) {
@@ -801,7 +828,7 @@ function shout(words: string, team: Team) {
 function finishShot({ result }: Shot) {
   if (result.kind === "ball") {
     const message = describe(result.ball);
-    react(result.ball);
+    react(result.ball, game.shot!.onTarget);
     giveBall(result.ball, game.passes >= OLE ? `Olé! ${game.passes} passes in a row` : message);
     return;
   }
@@ -816,10 +843,8 @@ function finishShot({ result }: Shot) {
   goTo("goal");
   followMatch();
   sound.setMood("goal");
-  sound.cheer();
-  sound.groan();
   sing(scorer);
-  blowWhistle(0.9);
+  blowWhistle("long");
   fans.celebrate(scorer, GOAL_SECONDS + 0.5);
   sparks.throwPaper(attackingEnd(scorer), scorer);
   view.wholePitch();
@@ -828,21 +853,31 @@ function finishShot({ result }: Shot) {
 }
 
 // What the referee and the crowd make of it.
-function react({ team, restart }: Ball) {
+function react({ team, restart }: Ball, shooting: boolean) {
   const kicker = game.ball.team;
   const kept = team === kicker && !restart;
   game.passes = kept ? game.passes + 1 : 0;
-  if (restart) blowWhistle(0.35);
+  if (restart) blowWhistle("short");
+  if (!shooting) sayWhatHappened(team, restart, kept); // a shot already had its say
 
   if (game.passes >= OLE) {
-    sound.ole();
+    sound.cheer(0.8);
     fans.celebrate(team, 1);
   } else if (kept || restart === "corner") {
-    sound.applaud();
+    sound.cheer(restart ? 0.55 : 0.3);
   } else {
     sound.groan(); // a waste, or a steal
     if (!restart) sound.cheer(0.35);
   }
+}
+
+function sayWhatHappened(team: Team, restart: Ball["restart"], kept: boolean) {
+  if (restart === "throw-in") sound.say("throwIn");
+  else if (restart === "corner") sound.say("corner");
+  else if (restart) return;
+  else if (game.passes >= OLE) sound.say("ole");
+  else if (kept) sound.say("pass");
+  else sound.say(Math.random() < 0.6 ? "stolen" : team === 1 ? "bluesWinIt" : "redsWinIt");
 }
 
 // What just happened, in a few words.
@@ -877,7 +912,10 @@ function updateGoal() {
   goalText.hidden = true;
   const winner = ([1, 2] as Team[]).find((team) => game.score[team] >= GOALS_TO_WIN);
   if (winner) showWinner(winner);
-  else giveBall(game.ball, KICK_OFF);
+  else {
+    giveBall(game.ball, KICK_OFF);
+    sound.say("restart");
+  }
 }
 
 // --- The end of the match ---
@@ -887,9 +925,10 @@ function showWinner(winner: Team) {
   goTo("won");
   resetButton.hidden = true;
   sound.setMood("won");
-  sound.cheer();
+  sound.roar();
+  sound.say(winner === 1 ? "bluesWin" : "redsWin");
   sing(winner);
-  blowWhistle(0.3, 0.3, 1);
+  blowWhistle("end");
   fans.celebrate(winner, 8);
   sparks.throwPaper(attackingEnd(winner), winner);
   announceTurn(winner, "Full time");

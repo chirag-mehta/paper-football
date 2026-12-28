@@ -1,11 +1,14 @@
+import { Commentator, type Moment } from "./commentary";
+import { type Loop, loadRecordings, noise, type Recording, type Recordings } from "./recordings";
 import type { Team } from "./rules";
-import { type Crowd, noise, recordCrowd, syllables } from "./voices";
 
-// Every sound in the game. Nothing is a recording: it is all worked out by the browser.
+// Every sound in the game. The crowd, the whistle and the commentator are recordings. The pencil,
+// the ball, the music and everything else on the table is worked out by the browser.
 
 // --- How loud each part is, from 0 to 1 ---
-const LOUDNESS = { crowd: 0.95, music: 0.65, effects: 0.95 };
-const WHISTLE = 0.6;
+const LOUDNESS = { crowd: 0.9, music: 0.55, effects: 0.95, voice: 1.35, whistle: 0.75 };
+// How far the crowd and the music sink while somebody else has something to say.
+const UNDER = { voice: 0.38, whistle: 0.45 };
 
 // --- The music: 16 steps to a bar ---
 const BEATS_PER_MINUTE = { start: 112, perGoal: 2.5 }; // a close match gets faster and faster
@@ -14,41 +17,35 @@ const CLAP = "....x.......x.x.";
 const HAT = "..x...x...x...x.";
 // Steps up from A, one number per half note. "." is a rest.
 const BASS = [0, 0, -4, -4, 3, 3, -2, -2]; // one for each half bar, over four bars
-type Song = [number, number][]; // [step, note]
 const STEPS = 64; // four bars
-// Each side has its own song.
-const SONGS: Record<Team, Song> = {
-  1: [[0, 0], [4, 3], [8, 5], [12, 3], [16, 0], [22, 0], [24, 3], [32, 7], [36, 5], [40, 3], [44, 5], [48, 3], [54, 2], [56, 0]],
-  2: [[0, 7], [3, 7], [6, 5], [8, 3], [12, 0], [16, 3], [19, 3], [22, 5], [24, 3], [32, 7], [35, 7], [38, 10], [40, 7], [44, 5], [48, 3], [54, 0], [56, 0]],
-};
 export type Mood = "menu" | "placing" | "playing" | "goal" | "won";
-const MOODS: Record<Mood, { music: number; crowd: number; chant: boolean }> = {
-  menu: { music: 0.75, crowd: 0.1, chant: false },
-  placing: { music: 0.55, crowd: 0.25, chant: false },
-  playing: { music: 0.4, crowd: 0.5, chant: true },
-  goal: { music: 1, crowd: 0.9, chant: true },
-  won: { music: 1, crowd: 0.7, chant: true },
+// During play there is no music, just like in a real stadium.
+const MOODS: Record<Mood, { music: number; murmur: number; singing: number }> = {
+  menu: { music: 0.75, murmur: 0.12, singing: 0 },
+  placing: { music: 0.3, murmur: 0.6, singing: 0.25 },
+  playing: { music: 0, murmur: 0.8, singing: 0.75 },
+  goal: { music: 0.35, murmur: 1, singing: 0.9 },
+  won: { music: 0.7, murmur: 0.9, singing: 1 },
 };
 
 export class Sound {
   private ctx: AudioContext | null = null; // browsers only allow sound after a click or key press
   private master!: GainNode;
   private crowdBus!: GainNode;
-  private crowdTone!: BiquadFilterNode;
   private musicBus!: GainNode;
   private musicTone!: BiquadFilterNode;
   private effects!: GainNode;
   private around!: GainNode; // the crowd and the music, which make way for the whistle
+  private under!: GainNode; // and for the commentator
   private scribbling!: GainNode;
   private hiss!: AudioBuffer;
-  private crowd: Crowd | null = null;
-  private recording = recordCrowd(); // starts at once, so it is ready by kick-off
-  private jeering!: GainNode;
+  private recordings: Partial<Recordings> = {};
+  private layers: Partial<Record<Loop, GainNode>> = {}; // always playing, and turned up and down
+  private commentator: Commentator | null = null;
+  private wasTalking = false;
   private singers: Team | null = null;
-  private names: Record<Team, string[]> = { 1: ["o"], 2: ["o"] };
   private tempo = BEATS_PER_MINUTE.start;
-  clapping = false; // everyone together, to get behind a player who is taking their time
-  private murmur: AudioBufferSourceNode | null = null;
+  private isClapping = false; // everyone together, to get behind a player who is taking their time
   private mood: Mood = "menu";
   private strain = 0;
   private nextRoll = 0;
@@ -68,12 +65,6 @@ export class Sound {
       node.connect(to);
       return node;
     };
-    const tone = (to: AudioNode, frequency: number) => {
-      const filter = ctx.createBiquadFilter();
-      filter.frequency.value = frequency;
-      filter.connect(to);
-      return filter;
-    };
     const limiter = ctx.createDynamicsCompressor(); // stops loud moments from crackling
     limiter.threshold.value = -10;
     limiter.ratio.value = 12;
@@ -86,11 +77,12 @@ export class Sound {
     this.master = gain(this.muted ? 0 : 1, limiter);
     this.effects = gain(LOUDNESS.effects, this.master);
     this.around = gain(1, this.master);
-    this.crowdTone = tone(gain(LOUDNESS.crowd, this.around), 1200);
-    this.crowdBus = gain(0, this.crowdTone);
-    this.musicTone = tone(gain(LOUDNESS.music, this.around), 12000);
+    this.under = gain(1, this.around);
+    this.crowdBus = gain(LOUDNESS.crowd, this.under);
+    this.musicTone = ctx.createBiquadFilter();
+    this.musicTone.frequency.value = 12000;
+    this.musicTone.connect(gain(LOUDNESS.music, this.under));
     this.musicBus = gain(0, this.musicTone);
-    this.jeering = gain(0, this.around);
     this.hiss = noise(ctx, 2);
 
     // Pencil on paper: always running, turned up only while something is drawn.
@@ -107,20 +99,44 @@ export class Sound {
 
     this.stepTime = ctx.currentTime + 0.1;
     this.setMood(this.mood);
-    this.recording.then((crowd) => {
-      this.crowd = crowd;
-      this.murmur = ctx.createBufferSource();
-      this.murmur.buffer = crowd.murmur;
-      this.murmur.loop = true;
-      this.murmur.connect(this.crowdBus);
-      this.murmur.start();
-      const jeer = ctx.createBufferSource();
-      jeer.buffer = crowd.jeer;
-      jeer.loop = true;
-      jeer.connect(this.jeering);
-      jeer.start();
+    loadRecordings(ctx).then((recordings) => {
+      this.recordings = recordings;
+      for (const name of ["murmur", "singing-1", "singing-2", "jeer", "clapping"] as Loop[]) {
+        const buffer = recordings[name];
+        if (!buffer) continue;
+        const loop = ctx.createBufferSource();
+        loop.buffer = buffer;
+        loop.loop = true;
+        loop.connect((this.layers[name] = gain(0, this.crowdBus)));
+        loop.start(0, Math.random() * buffer.duration); // no two matches sound the same
+      }
+      if (recordings.commentary) {
+        this.commentator = new Commentator(ctx, recordings.commentary, this.microphone(ctx, gain(LOUDNESS.voice, this.master)));
+      }
+      this.settle(0.8);
     });
     document.addEventListener("visibilitychange", () => (document.hidden ? ctx.suspend() : ctx.resume()));
+  }
+
+  // A commentator's microphone: no rumble, clear words, and quiet words almost as loud as shouts.
+  private microphone(ctx: AudioContext, to: AudioNode) {
+    const rumble = ctx.createBiquadFilter();
+    rumble.type = "highpass";
+    rumble.frequency.value = 130;
+    const clear = ctx.createBiquadFilter();
+    clear.type = "peaking";
+    clear.frequency.value = 3000;
+    clear.gain.value = 4;
+    const even = ctx.createDynamicsCompressor();
+    even.threshold.value = -22;
+    even.ratio.value = 3;
+    rumble.connect(clear).connect(even).connect(to);
+    return rumble;
+  }
+
+  // Tell the commentator what is going on. Several moments are said one after the other.
+  say(...moments: Moment[]) {
+    if (this.ctx?.state === "running") this.commentator?.say(...moments);
   }
 
   toggle() {
@@ -134,17 +150,23 @@ export class Sound {
     this.settle(mood === "goal" ? 0.05 : 0.5);
   }
 
-  // Who is playing, and how many goals there have been.
-  follow(names: Record<Team, string>, goals: number) {
-    this.names = { 1: syllables(names[1]), 2: syllables(names[2]) };
+  // The music gets faster with every goal.
+  follow(goals: number) {
     this.tempo = BEATS_PER_MINUTE.start + BEATS_PER_MINUTE.perGoal * goals;
   }
 
-  // Whose fans are singing. They start from the top of their song.
+  // Whose fans are singing.
   sing(team: Team | null) {
     if (team === this.singers) return;
     this.singers = team;
-    this.step = 0;
+    this.settle(team ? 0.7 : 0.18); // a song swells, and a kick cuts it short
+  }
+
+  // The crowd claps along.
+  clap(clapping: boolean) {
+    if (clapping === this.isClapping) return;
+    this.isClapping = clapping;
+    this.settle(0.4);
   }
 
   // Beats of music played so far, for anything that should move in time with it.
@@ -154,26 +176,28 @@ export class Sound {
   }
   private played = 0;
 
-  // The finger pressing down. The music sinks away, the crowd rises, a drum rolls faster and
-  // faster, and the other team's fans boo.
+  // The finger pressing down. The singing sinks away, the stadium holds its breath, a drum rolls
+  // faster and faster, and the other team's fans whistle.
   tension(strain: number) {
     if (strain === this.strain) return;
     this.strain = strain;
-    this.settle(0.06);
+    this.settle(0.1);
   }
 
   private settle(seconds: number) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const { music, crowd } = MOODS[this.mood];
-    const { strain } = this;
-    const ease = (value: AudioParam, target: number) => value.setTargetAtTime(target, now, seconds);
+    const { music, murmur, singing } = MOODS[this.mood];
+    const { strain, singers, layers } = this;
+    const ease = (value: AudioParam | undefined, target: number) => value?.setTargetAtTime(target, now, seconds);
     ease(this.musicBus.gain, music * (1 - strain * 0.6));
     ease(this.musicTone.frequency, 12000 * (1 - strain) ** 3 + 260);
-    ease(this.crowdBus.gain, crowd + strain * 0.6);
-    ease(this.crowdTone.frequency, (this.mood === "goal" ? 6000 : 1500) + strain * 3500);
-    ease(this.jeering.gain, strain * 0.35);
-    if (this.murmur) ease(this.murmur.playbackRate, 1 + strain * 0.18);
+    ease(layers.murmur?.gain, murmur + strain * 0.5);
+    const song = singing * (1 - strain * 0.6) * (this.isClapping ? 0.4 : 1);
+    ease(layers["singing-1"]?.gain, singers === 1 ? song : 0);
+    ease(layers["singing-2"]?.gain, singers === 2 ? song : 0);
+    ease(layers.jeer?.gain, strain * 0.8);
+    ease(layers.clapping?.gain, this.isClapping ? 0.9 : 0);
   }
 
   // Every frame. Notes are planned a little ahead, because frames are far too uneven to keep time.
@@ -183,10 +207,17 @@ export class Sound {
     const now = ctx.currentTime;
     this.scribbling.gain.setTargetAtTime(drawing ? 0.1 + 0.07 * Math.sin(now * 31) : 0, now, 0.015);
 
+    this.commentator?.update();
+    const talking = this.commentator?.talking ?? false;
+    if (talking !== this.wasTalking) {
+      this.wasTalking = talking;
+      this.under.gain.setTargetAtTime(talking ? UNDER.voice : 1, now, talking ? 0.05 : 0.35);
+    }
+
     if (this.stepTime < now - 0.3) this.stepTime = now; // we were asleep
     while (this.stepTime < now + 0.15) {
       this.playStep(this.step, this.stepTime);
-      this.step = (this.step + 1) % (STEPS * 2);
+      this.step = (this.step + 1) % STEPS;
       this.stepTime += 60 / this.tempo / 4;
       this.played += 0.25;
     }
@@ -202,37 +233,13 @@ export class Sound {
   }
 
   private playStep(step: number, at: number) {
+    if (!MOODS[this.mood].music) return;
     const beat = step % 16;
     if (KICK[beat] === "x") this.drum(at, 62, 0.9, this.musicBus);
     if (CLAP[beat] === "x") this.burst(at, 1500, 0.13, 0.5, this.musicBus, 1);
     if (HAT[beat] === "x") this.burst(at, 8000, 0.04, 0.13, this.musicBus, 1);
-    const note = BASS[Math.floor((step % STEPS) / 8)];
+    const note = BASS[Math.floor(step / 8)];
     if (beat % 4 !== 2) this.pluck(at, 55 * 2 ** (note / 12), beat % 8 === 0 ? 0.42 : 0.25);
-
-    const { crowd, singers } = this;
-    if (!crowd) return;
-    if (this.clapping && beat % 4 === 0) this.play(crowd.clap, 0.8, this.effects, 1, at);
-    if (!singers || !MOODS[this.mood].chant || this.clapping) return;
-    const loudness = 0.7;
-    const bar = Math.floor(step / 16);
-
-    // Four bars of their song, two bars of the player's name with claps, then two bars to breathe.
-    if (bar < 4) {
-      for (const [when, note] of SONGS[singers]) {
-        if (when === step) this.play(crowd.vowels.o, loudness, this.musicBus, 2 ** (note / 12), at);
-      }
-    } else if (bar < 6 || this.mood === "goal" || this.mood === "won") {
-      const name = this.names[singers];
-      const gap = name.length > 2 ? 2 : 4;
-      const last = (name.length - 1) * gap;
-      if (beat <= last && beat % gap === 0) this.syllable(name[beat / gap], beat === last ? 3 : 5, loudness * 1.2, at);
-      if (beat === 10 || beat === 12 || beat === 14) this.play(crowd.clap, loudness * 0.8, this.musicBus, 1, at);
-    }
-  }
-
-  private syllable(vowel: string, note: number, loudness: number, at: number) {
-    this.burst(at, 3200, 0.04, loudness * 0.3, this.musicBus, 0.7); // the consonant
-    this.play(this.crowd!.vowels[vowel], loudness, this.musicBus, 2 ** (note / 12), at + 0.02);
   }
 
   // --- One-off sounds ---
@@ -303,73 +310,46 @@ export class Sound {
     this.now((at) => this.wood(at, 0.16, 1500 + along * 130));
   }
 
-  // A pea whistle: two notes that clash, chopped up by the pea rattling inside.
-  whistle(...blasts: number[]) {
+  // The referee. "end" is three blasts, for full time.
+  whistle(kind: "short" | "long" | "end") {
     this.now((at) => {
-      const { ctx } = this;
-      const seconds = blasts.reduce((sum, length) => sum + length + 0.09, 0);
-      this.around.gain.setTargetAtTime(0.3, at, 0.015);
-      this.around.gain.setTargetAtTime(1, at + seconds, 0.25);
-      for (const length of blasts) {
-        const volume = ctx!.createGain();
-        volume.gain.setValueAtTime(0, at);
-        volume.gain.linearRampToValueAtTime(WHISTLE, at + 0.015);
-        volume.gain.setValueAtTime(WHISTLE, at + length - 0.04);
-        volume.gain.linearRampToValueAtTime(0, at + length);
-        volume.connect(this.effects);
-        const chop = ctx!.createGain();
-        chop.gain.value = 0.6;
-        chop.connect(volume);
-        const pea = ctx!.createOscillator();
-        const peaSize = ctx!.createGain();
-        pea.frequency.value = 34;
-        peaSize.gain.value = 0.4;
-        pea.connect(peaSize).connect(chop.gain);
-        const notes = [2350, 2790].map((frequency) => {
-          const note = ctx!.createOscillator();
-          note.type = "triangle";
-          note.frequency.setValueAtTime(frequency * 0.93, at);
-          note.frequency.linearRampToValueAtTime(frequency, at + 0.04);
-          note.connect(chop);
-          return note;
-        });
-        for (const source of [pea, ...notes]) {
-          source.start(at);
-          source.stop(at + length);
-        }
-        this.burst(at, 3000, length, 0.05, this.effects, 2);
-        at += length + 0.09;
-      }
+      const seconds = this.moment(`whistle-${kind}`, LOUDNESS.whistle, this.effects);
+      this.around.gain.setTargetAtTime(UNDER.whistle, at, 0.015);
+      this.around.gain.setTargetAtTime(1, at + seconds * 0.8, 0.25);
     });
   }
 
+  // The stadium after a goal. It starts with a shout, and rolls on for a long time.
+  roar() {
+    this.moment("goal", 1);
+    this.moment(this.either("roar-1", "roar-2"), 1);
+  }
   cheer(loudness = 1) {
-    if (this.crowd) this.play(this.crowd.cheer, loudness, this.around);
+    this.moment("cheer", loudness);
   }
   groan() {
-    if (this.crowd) this.play(this.crowd.groan, 0.5, this.around);
+    this.moment("groan", 0.8);
   }
   gasp() {
-    if (this.crowd) this.play(this.crowd.ooh, 0.4, this.around);
+    this.moment(this.either("ooh-1", "ooh-2"), 0.9);
   }
-  applaud() {
-    if (this.crowd) this.play(this.crowd.applause, 0.5, this.around);
-  }
-  // What a crowd shouts when its team keeps passing and nobody can get the ball.
-  ole() {
-    const { crowd } = this;
-    if (!crowd) return;
-    this.now((at) => {
-      this.play(crowd.vowels.o, 1, this.effects, 1, at);
-      this.play(crowd.vowels.e, 1.2, this.effects, 1.26, at + 0.24);
-      this.play(crowd.vowels.e, 0.7, this.effects, 1.19, at + 0.5);
-    });
+
+  private either(...names: Recording[]) {
+    return names[Math.floor(Math.random() * names.length)];
   }
 
   // --- What they are made of ---
 
   private now(perform: (at: number) => void) {
     if (this.ctx?.state === "running") perform(this.ctx.currentTime + 0.005);
+  }
+
+  // Plays a recording, and says how long it is. A little faster or slower every time.
+  private moment(name: Recording, loudness: number, to: AudioNode = this.crowdBus) {
+    const buffer = this.recordings[name];
+    if (!buffer || this.ctx?.state !== "running") return 0;
+    this.play(buffer, loudness, to, to === this.crowdBus ? 0.97 + Math.random() * 0.06 : 1);
+    return buffer.duration;
   }
 
   private play(buffer: AudioBuffer, loudness: number, to: AudioNode, speed = 1, at = this.ctx!.currentTime) {
