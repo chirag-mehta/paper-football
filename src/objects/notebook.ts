@@ -86,6 +86,11 @@ export class Notebook {
     this.group.add(pages, this.cover, rings);
   }
 
+  // Put something on the front, so that it turns with the cover.
+  putOnCover(object: THREE.Object3D) {
+    this.cover.attach(object);
+  }
+
   // Stick something flat inside the cover, so you see it once the notebook is open.
   // x is the distance from the binding.
   stickInside(object: THREE.Object3D, x: number, z: number) {

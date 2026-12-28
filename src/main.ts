@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
-import { DOODLES, PITCH, letter, letterWidth, playerMark, wordWidth } from "./drawings";
+import { PITCH, playerMark } from "./drawings";
+import { Intro } from "./intro";
 import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
 import { BALL_RADIUS, Football } from "./objects/football";
@@ -8,7 +9,6 @@ import { Guide, TEAM_COLORS } from "./objects/guide";
 import { COVER_SCALE, COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { PAGE_HEIGHT, PAGE_WIDTH, Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
-import { Planes } from "./objects/planes";
 import { Ruler } from "./objects/ruler";
 import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
@@ -16,17 +16,17 @@ import {
   type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, ORDER, type Player, type Point, type Shot, type Team,
   attackingEnd, kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
 } from "./rules";
+import { Practice } from "./practice";
 import { Sound } from "./sound";
 import { View, easeInOut } from "./view";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
-const TITLE_SPEED = 22; // page units per second
 const OPENING = {
   cover: [0.1, 1.3], // when the cover starts and stops turning
   camera: [0.5, 2],
   pencil: 1.2, // when the pencil comes in to draw the pitch
 };
-const PITCH_DRAWING_SPEED = 44;
+const PITCH_DRAWING_SPEED = 44; // page units per second
 const FLICK = {
   build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
   slips: [27, 10], // how far the pencil can lean before it slips, in degrees: barely pressed, and fully pressed
@@ -97,7 +97,6 @@ desk.receiveShadow = true;
 const notebook = new Notebook(sharpness);
 const page = new Paper(sharpness); // the pitch, waiting under the cover
 page.group.position.y = PAGE_Y;
-const planes = new Planes();
 const guide = new Guide(sharpness); // shows which goal is whose, and where players can go
 guide.group.position.y = PAGE_Y;
 const football = new Football();
@@ -113,7 +112,6 @@ const pencil = new Pencil(
   { ink: notebook.ink, y: COVER_Y },
   { body: "#ffb81c", lead: "#35343a", ink: "52,50,58", restZ: -1.5 },
 );
-pencil.aim(-1, -5);
 const TEAM_INK: Record<Team, string> = { 1: "38,88,176", 2: "200,48,38" };
 const teamPencils: Record<Team, Pencil> = {
   1: new Pencil(
@@ -126,7 +124,7 @@ const teamPencils: Record<Team, Pencil> = {
   ),
 };
 
-scene.add(desk, notebook.group, page.group, planes.group, guide.group, football.group, ruler.group);
+scene.add(desk, notebook.group, page.group, guide.group, football.group, ruler.group);
 const fingers: Record<Team, Finger> = { 1: new Finger(TEAM_COLORS[1]), 2: new Finger(TEAM_COLORS[2]) };
 scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model, fingers[1].model, fingers[2].model);
 
@@ -137,7 +135,7 @@ const sound = new Sound();
 
 // --- Game state: the facts about the current game ---
 const game = {
-  screen: "menu" as "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal" | "won",
+  screen: "intro" as "intro" | "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal" | "won",
   time: 0, // seconds since this screen began
   names: { 1: "", 2: "" } as Record<Team, string>,
   score: { 1: 0, 2: 0 } as Record<Team, number>,
@@ -175,28 +173,18 @@ const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 view.cutsOnly = fans.still = sparks.still = lessMotion.matches;
 
-function writeWord(word: string, z: number) {
-  const scale = 0.075 * COVER_SCALE;
-  let x = (-wordWidth(word) * scale) / 2;
-  for (const character of word) {
-    pencil.draw(letter(character), { x, z, scale, speed: TITLE_SPEED, width: 0.095 * COVER_SCALE });
-    x += letterWidth(character) * scale;
-  }
-}
-
-// While the menu waits, the pencil keeps doodling under the label.
-let doodleCount = 0;
-function doodle() {
-  const scale = COVER_SCALE;
-  const x = (doodleCount % 2 === 0 ? 2.1 : -2.1) * scale;
-  const z = 4.35 * scale;
-  if (doodleCount >= 2) pencil.rubOut(x, z, 2.5 * scale, 2.7 * scale, 0.75, 30);
-  const { lines, dashed } = DOODLES[doodleCount % DOODLES.length];
-  pencil.draw(lines, { x, z, scale });
-  if (dashed) pencil.draw(dashed, { x, z, scale, dashed: true });
-  pencil.wait(0.7);
-  doodleCount++;
-}
+// First the intro, then the menu, where the pencils practise little moves under the label.
+const cover = { ink: notebook.ink, y: COVER_Y };
+teamPencils[1].surface = teamPencils[2].surface = cover;
+football.group.position.y = COVER_Y + 0.02;
+const intro = new Intro({ pencil, finger: fingers[1], notebook, ruler, sparks, sound, view }, () => {
+  goTo("menu");
+  menu.hidden = false;
+  player1Input.focus();
+});
+scene.add(intro.ball.group);
+const practice = new Practice(pencil, teamPencils, football);
+for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => intro.finish());
 
 menu.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page
@@ -210,8 +198,17 @@ menu.addEventListener("submit", (event) => {
 // --- From the menu to the pitch ---
 function startOpening() {
   goTo("opening");
-  planes.launching = false;
   showScore();
+  notebook.putOnCover(intro.ball.group);
+
+  // Everything moves from the cover to the page.
+  football.rubOut();
+  ruler.group.position.y = PAGE_Y;
+  for (const team of [1, 2] as Team[]) {
+    teamPencils[team].stop();
+    teamPencils[team].rest();
+    teamPencils[team].run(() => (teamPencils[team].surface = { ink: page.ink, y: PAGE_Y + 0.01 }));
+  }
 
   pencil.stop();
   pencil.hover();
@@ -223,6 +220,7 @@ function startOpening() {
 
   if (lessMotion.matches) {
     game.time = 100; // skip to the end
+    for (const team of [1, 2] as Team[]) teamPencils[team].finish();
     updateOpening();
     pencil.finish();
   }
@@ -245,6 +243,7 @@ function announceTurn(team: Team, text: string) {
 
 function startPlacing() {
   goTo("placing");
+  football.group.position.y = PAGE_Y + 0.02;
   sound.setMood("placing");
   guide.show(game.names);
   hud.hidden = false;
@@ -688,8 +687,8 @@ soundButton.addEventListener("click", () => {
 showSound();
 
 // --- What happens on each screen, every frame ---
-function updateMenu() {
-  if (!pencil.busy && !lessMotion.matches) doodle();
+function updateMenu(dt: number) {
+  if (!lessMotion.matches) practice.update(dt);
 }
 
 function updateOpening() {
@@ -722,10 +721,10 @@ function update(dt: number) {
   guide.update(dt);
   football.update(dt);
   ruler.update(dt);
-  planes.update(dt);
+  intro.update(dt);
   sparks.update(dt);
   sound.update(pencil.scribbling || teamPencils[1].scribbling || teamPencils[2].scribbling);
-  if (game.screen === "menu") updateMenu();
+  if (game.screen === "menu") updateMenu(dt);
   else if (game.screen === "opening") updateOpening();
   else if (game.screen === "placing") updatePlacing();
   else if (game.screen === "aiming") updateAiming(dt);
@@ -748,15 +747,7 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-writeWord("Paper", -3.75 * COVER_SCALE);
-writeWord("Football", -1.75 * COVER_SCALE);
-if (lessMotion.matches) {
-  planes.launching = false;
-  doodle();
-  doodle();
-  pencil.hover();
-  pencil.finish();
-}
+if (lessMotion.matches) intro.finish();
 
 let lastTime = performance.now();
 renderer.setAnimationLoop(() => {

@@ -31,50 +31,6 @@ export const letterWidth = (character: string) => LETTERS[character][1];
 export const wordWidth = (word: string) =>
   [...word].reduce((sum, character) => sum + letterWidth(character), 0);
 
-// --- Doodles for the notebook cover, each about 2 wide and 3 tall ---
-type Doodle = { lines: string; dashed?: string };
-
-export const DOODLES: Doodle[] = [
-  // A clever pass
-  {
-    lines:
-      circle(-0.75, 1, 0.17) + cross(-0.2, 0.1) + cross(0.75, 0.45) + cross(0.2, -0.75) +
-      "M0.62 -1 L0.85 -1.2 L0.92 -0.88",
-    dashed: "M-0.6 0.8 C-0.9 -0.6 0.4 0.9 0.85 -1.1",
-  },
-  // A goal
-  {
-    lines:
-      "M-1 0.4 L-1 -0.8 L1 -0.8 L1 0.4 " +
-      "M-0.6 -0.8 L-0.6 0.3 M-0.2 -0.8 L-0.2 0.3 M0.2 -0.8 L0.2 0.3 M0.6 -0.8 L0.6 0.3 " +
-      "M-1 -0.4 L1 -0.4 M-1 0 L1 0" + circle(0.3, 1, 0.2),
-    dashed: "M0.25 0.75 C0.1 0.4 -0.3 0.2 -0.6 -0.4",
-  },
-  // A big kick
-  {
-    lines:
-      circle(-0.3, -0.95, 0.24) +
-      "M-0.3 -0.7 L-0.4 0.1 M-0.35 -0.45 L-0.9 -0.2 M-0.35 -0.45 L0.2 -0.6 " +
-      "M-0.4 0.1 L-0.75 1 M-0.4 0.1 L0.1 0.4 L0.45 0.2" + circle(0.85, -0.05, 0.17) +
-      "M0.95 0.3 L1.1 0.5 M0.7 0.35 L0.7 0.6",
-  },
-  // The cup
-  {
-    lines:
-      "M-0.55 -0.9 L0.55 -0.9 C0.55 0 0.3 0.3 0 0.3 C-0.3 0.3 -0.55 0 -0.55 -0.9 " +
-      "M-0.55 -0.7 C-1.1 -0.8 -1 -0.1 -0.42 -0.1 M0.55 -0.7 C1.1 -0.8 1 -0.1 0.42 -0.1 " +
-      "M0 0.3 L0 0.75 M-0.4 0.75 L0.4 0.75 L0.5 1.05 L-0.5 1.05 L-0.4 0.75 " +
-      "M0 -0.72 L0.09 -0.48 L0.32 -0.48 L0.14 -0.32 L0.2 -0.08 L0 -0.22 L-0.2 -0.08 L-0.14 -0.32 L-0.32 -0.48 L-0.09 -0.48 L0 -0.72",
-  },
-  // A football
-  {
-    lines:
-      circle(0, 0, 0.9) +
-      "M0 -0.35 L0.33 -0.1 L0.2 0.28 L-0.2 0.28 L-0.33 -0.1 L0 -0.35 " +
-      "M0 -0.35 L0 -0.88 M0.33 -0.1 L0.85 -0.27 M0.2 0.28 L0.53 0.72 M-0.2 0.28 L-0.53 0.72 M-0.33 -0.1 L-0.85 -0.27",
-  },
-];
-
 // --- The pitch, with a goal at the top and the bottom ---
 const w = PITCH_WIDTH / 2;
 const h = PITCH_HEIGHT / 2;

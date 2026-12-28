@@ -8,6 +8,8 @@ import { type Ball, type Point, attackingEnd } from "./rules";
 // width and height: how much of the desk must fit on screen.
 // lookZ: how far down the page we look. Looking past the middle leaves room for text at the top.
 const MENU = { angle: 89.9, width: 12.4, height: 16.8, lookZ: 0 };
+// The very start: low behind the pencil, looking up the cover at the title.
+const LOW = { x: -0.3, above: 11.5, behind: 14, lookZ: 0.75 };
 const PITCH = { angle: 62, width: 17, height: 19.6, lookZ: -0.9 };
 // Page units from the player. A little to the left, so the upright pencil does not hide the goal.
 const KICK = { behind: 6.5, above: 6, left: 1.8 };
@@ -21,6 +23,7 @@ type Pose = { from: THREE.Vector3; to: THREE.Vector3 }; // from the eye, to what
 
 export class View {
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  risen = 1; // 0 = low behind the pencil, for the intro, 1 = looking down at the menu
   opened = 0; // 0 = looking down at the menu, 1 = looking at the pitch
   beforeCut = () => {}; // called just before the camera jumps
   cutsOnly = false; // for people who prefer less motion
@@ -90,6 +93,12 @@ export class View {
     const distance = mix(this.distanceFor(MENU), this.distanceFor(PITCH), this.opened);
     const to = new THREE.Vector3(0, 0, blend("lookZ"));
     const from = new THREE.Vector3(0, Math.sin(angle) * distance, to.z + Math.cos(angle) * distance);
+    if (this.risen < 1) {
+      const room = Math.max(1, 1.35 / this.camera.aspect);
+      const low = new THREE.Vector3(LOW.x, LOW.above * room, LOW.lookZ + (LOW.behind - LOW.lookZ) * room);
+      from.lerpVectors(low, from, this.risen);
+      to.lerpVectors(new THREE.Vector3(LOW.x, 0, LOW.lookZ), to, this.risen);
+    }
     return { from, to };
   }
 
