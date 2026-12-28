@@ -28,9 +28,10 @@ export const LEVELS: Record<Level, {
 const YOUR_HAND = 3; // how accurate it expects you to be, in degrees
 const TREMBLE = 1; // the pencil itself is never perfectly still, in degrees
 const EVERY_KICK = 0.985; // a goal now is worth a little more than a goal later
+const BOREDOM = 0.05; // how much less it likes passing to a player, for every time they had the ball in this attack
 
 // A kick it could make. worth: from -1 (they will score next) to 1 (I will).
-export type Idea = { direction: Point; worth: number; leadsTo: string };
+export type Idea = { direction: Point; worth: number; leadsTo: string; to?: Player };
 
 const GOAL_1 = -1; // team 1 scores
 const GOAL_2 = -2;
@@ -107,7 +108,7 @@ export class Outlook {
       if (now === undefined || values[i] * sign > values[now] * sign) best.set(to, i);
     });
     return [...best]
-      .map(([to, i]) => ({ direction: this.direction(i), worth: values[i] * sign, leadsTo: this.nameOf(to, team) }))
+      .map(([to, i]) => ({ direction: this.direction(i), worth: values[i] * sign, leadsTo: this.nameOf(to, team), to: this.places[to]?.player ?? undefined }))
       .sort((a, b) => b.worth - a.worth);
   }
 
@@ -179,6 +180,7 @@ export class Outlook {
 export class Brain {
   private outlook: Outlook | null = null;
   private seen: Player[] = [];
+  private had = new Map<Player, number>(); // how often each of its players had the ball in this attack
 
   constructor(readonly level: Level, readonly team: Team) {}
 
@@ -189,7 +191,12 @@ export class Brain {
       this.outlook = new Outlook(players, this.hands(knowsItsHand ? shaky : 0), ahead);
       this.seen = players;
     }
+    // Without this, two players can pass to each other forever, because it always looks like a good idea.
+    if (ball.restart) this.had.clear();
+    if (ball.player) this.had.set(ball.player, (this.had.get(ball.player) ?? 0) + 1);
     const all = this.outlook!.ideas(ball);
+    for (const idea of all) if (idea.leadsTo === "pass") idea.worth -= BOREDOM * (this.had.get(idea.to!) ?? 0);
+    all.sort((a, b) => b.worth - a.worth);
     const noticed = all.filter((idea) => idea.leadsTo !== "own goal" && Math.random() < notices);
     const ideas = noticed.length ? noticed : all;
     // Two kicks that are just as good? Then don't always pick the same one.
