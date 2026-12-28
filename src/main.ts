@@ -619,6 +619,17 @@ function updateOpening() {
   page.curl(opened);
 }
 
+// When the camera jumps, the old picture melts into the new one.
+const lastPicture = document.querySelector<HTMLCanvasElement>("#last-picture")!;
+view.beforeCut = () => {
+  const { width, height } = renderer.domElement;
+  renderer.render(scene, view.camera);
+  lastPicture.width = width;
+  lastPicture.height = height;
+  lastPicture.getContext("2d")!.drawImage(renderer.domElement, 0, 0);
+  lastPicture.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: "ease-in-out", fill: "forwards" });
+};
+
 // --- Game loop ---
 // dt = seconds since the last frame.
 function update(dt: number) {
@@ -644,7 +655,6 @@ function update(dt: number) {
 
   view.update(dt);
   scoreboard.fade(Boolean(scoreText.hidden), dt);
-  renderer.domElement.style.opacity = String(view.visible);
 }
 
 // --- Keep the picture matched to the window ---

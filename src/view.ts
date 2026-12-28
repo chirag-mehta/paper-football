@@ -10,10 +10,9 @@ import { type Ball, type Point, attackingEnd } from "./rules";
 const MENU = { angle: 89.9, width: 9.6, height: 13, lookZ: 0 };
 const PITCH = { angle: 62, width: 12.5, height: 13.6, lookZ: -0.45 };
 // Page units from the player. A little to the left, so the upright pencil does not hide the goal.
-const KICK = { behind: 5.8, above: 4.8, left: 1.7 };
+const KICK = { behind: 6.5, above: 6, left: 1.8 };
 
 const GLIDE = 4; // higher = faster camera
-const FADE_SECONDS = 0.16; // half of a cut: fade out, jump, fade in
 
 const mix = THREE.MathUtils.lerp;
 export const easeInOut = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
@@ -23,7 +22,7 @@ type Pose = { from: THREE.Vector3; to: THREE.Vector3 }; // from the eye, to what
 export class View {
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
   opened = 0; // 0 = looking down at the menu, 1 = looking at the pitch
-  visible = 1; // drops to 0 and back during a cut
+  beforeCut = () => {}; // called just before the camera jumps
   cutsOnly = false; // for people who prefer less motion
   private ball: Ball | null = null; // whose shoulder we look over, or null for the whole pitch
   private pose: Pose = { from: new THREE.Vector3(), to: new THREE.Vector3() };
@@ -45,11 +44,6 @@ export class View {
     return new THREE.Vector3(back.z * x + back.x * z, y, -back.x * x + back.z * z);
   }
 
-  // False for a moment during a cut.
-  get ready() {
-    return !this.cutting;
-  }
-
   // Would this point on the page be in the picture right now?
   canSee({ x, z }: Point) {
     const spot = new THREE.Vector3(x, 0, z).project(this.camera);
@@ -58,13 +52,10 @@ export class View {
 
   update(dt: number) {
     if (this.cutting) {
-      this.visible -= dt / FADE_SECONDS;
-      if (this.visible > 0) return;
-      this.pose = this.wanted(); // jump while nobody can see
+      this.beforeCut();
+      this.pose = this.wanted();
       this.cutting = false;
     }
-    this.visible = THREE.MathUtils.clamp(this.visible + dt / FADE_SECONDS, 0, 1);
-
     const { from, to } = this.wanted();
     const pull = this.opened < 1 ? 1 : 1 - Math.exp(-GLIDE * dt);
     this.pose.from.lerp(from, pull);
@@ -115,7 +106,7 @@ export class View {
     from.y = KICK.above * room;
     from.x += forward.z * KICK.left;
     from.z -= forward.x * KICK.left;
-    return { from, to: spot.addScaledVector(forward, 2.5 + far * 0.15) }; // look up more when the goal is far
+    return { from, to: spot.addScaledVector(forward, 1.9 + far * 0.12) }; // look up more when the goal is far
   }
 
   private distanceFor({ width, height }: typeof MENU) {
