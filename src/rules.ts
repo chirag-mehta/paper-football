@@ -55,6 +55,7 @@ export type Ball = Point & {
   team: Team;
   player: Player | null;
   restart?: "kick-off" | "throw-in" | "corner" | "goal kick";
+  noGoal?: boolean; // it went in, but straight from a kick-off or a throw-in
 };
 
 export type Shot = {
@@ -109,9 +110,10 @@ export function shoot(ball: Ball, direction: Point, players: Player[]): Shot {
     return { end: at(distance + 0.3), result: { kind: "ball", ball: next } };
   }
 
-  // Over the end. It's a goal between the posts, unless it came straight from a throw-in.
+  // Over the end. It's a goal between the posts, unless it came straight from a kick-off or a throw-in.
   const end = Math.sign(out.z) * (PITCH_HEIGHT / 2);
-  if (Math.abs(out.x) < GOAL_WIDTH / 2 && ball.restart !== "throw-in") {
+  const wentIn = Math.abs(out.x) < GOAL_WIDTH / 2;
+  if (wentIn && ball.restart !== "kick-off" && ball.restart !== "throw-in") {
     const scorer: Team = end === attackingEnd(1) ? 1 : 2;
     return { end: at(distance + 0.35), result: { kind: "goal", scorer } };
   }
@@ -125,6 +127,7 @@ export function shoot(ball: Ball, direction: Point, players: Player[]): Shot {
     const x = (out.x < 0 ? -1 : 1) * (PITCH_WIDTH / 2);
     next = { team: other, player: null, x, z: end, restart: "corner" };
   }
+  next.noGoal = wentIn;
   return { end: at(distance + 0.3), result: { kind: "ball", ball: next } };
 }
 

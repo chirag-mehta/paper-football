@@ -51,6 +51,7 @@ const ROLL = {
   speedUp: 0.2, // seconds
   slowDown: 1.6, // page units before the end
 };
+const KICK_OFF = "Kick off! You can't score straight from it";
 const GOAL_SECONDS = 3.4;
 const OLE = 3; // passes in a row before the crowd shouts at every one
 const PATIENCE = 12; // seconds before the crowd claps you on
@@ -608,7 +609,8 @@ function react({ team, restart }: Ball) {
 }
 
 // What just happened, in a few words.
-function describe({ team, restart }: Ball) {
+function describe({ team, restart, noGoal }: Ball) {
+  if (noGoal) return `No goal! You can't score straight from a ${game.ball.restart}`;
   if (restart === "throw-in") return "Throw-in. You can't score straight from it";
   if (restart === "corner") return "Corner!";
   if (restart === "goal kick") return "Goal kick";
@@ -638,7 +640,7 @@ function updateGoal() {
   goalText.hidden = true;
   const winner = ([1, 2] as Team[]).find((team) => game.score[team] >= GOALS_TO_WIN);
   if (winner) showWinner(winner);
-  else giveBall(game.ball, "Kick off!");
+  else giveBall(game.ball, KICK_OFF);
 }
 
 // --- The end of the match ---
@@ -667,7 +669,7 @@ document.querySelector("#rematch")!.addEventListener("click", () => {
   result.hidden = true;
   game.score = { 1: 0, 2: 0 };
   showScore();
-  startMatch("Kick off!");
+  startMatch(KICK_OFF);
 });
 document.querySelector("#new-game")!.addEventListener("click", () => location.reload());
 
