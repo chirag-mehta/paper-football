@@ -7,9 +7,10 @@ import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
 import { Planes } from "./objects/planes";
+import { Ruler } from "./objects/ruler";
 import { Scoreboard } from "./objects/scoreboard";
 import {
-  type Ball, FIRST_KICK, KEEPERS, ORDER, PLAYER_RADIUS, type Player, type Point, type Shot, type Team,
+  type Ball, FIRST_KICK, KEEPERS, ORDER, type Player, type Point, type Shot, type Team,
   kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
 } from "./rules";
 import { View, easeInOut } from "./view";
@@ -24,9 +25,16 @@ const OPENING = {
 const PITCH_DRAWING_SPEED = 34;
 const FLICK = {
   minimumPull: 0.3, // page units. Pull less than this and nothing happens.
-  quickest: 0.2, // how long the shortest line takes
-  perUnit: 0.05, // extra time for every page unit the line travels
-  pause: 0.45, // a moment to see what it hit
+  fullPull: 1.8, // the pencil can't lean any further than this
+  shake: [0.6, 3.2], // degrees. How much the aim trembles at first, and after holding too long
+  strain: 2.5, // seconds of holding until it shakes the most
+  mark: 1, // how long a mark the flick leaves, in page units
+};
+const RULER = {
+  wait: 0.55, // look at the mark first
+  settle: 0.4, // the ruler arriving
+  perUnit: 0.09, // reading along it, for every page unit
+  pause: 0.5, // a moment to see what it hit
 };
 const GOAL_SECONDS = 2;
 
@@ -74,7 +82,9 @@ const planes = new Planes();
 const guide = new Guide(sharpness); // shows which goal is whose, and where players can go
 guide.group.position.y = PAGE_Y;
 const aim = new Aim(); // shows who has the ball and where they are aiming
-aim.group.position.y = PAGE_Y + 0.02;
+aim.group.position.y = PAGE_Y + 0.05;
+const ruler = new Ruler(sharpness); // shows where a flick sent the ball
+ruler.group.position.y = PAGE_Y;
 
 const scoreboard = new Scoreboard(sharpness);
 notebook.stickInside(scoreboard.mesh, 2.1, 0);
@@ -97,7 +107,7 @@ const teamPencils: Record<Team, Pencil> = {
   ),
 };
 
-scene.add(desk, notebook.group, page.group, planes.group, guide.group, aim.group);
+scene.add(desk, notebook.group, page.group, planes.group, guide.group, aim.group, ruler.group);
 scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model);
 
 // --- Game state: the facts about the current game ---
@@ -111,7 +121,8 @@ const game = {
   ball: kickOff(FIRST_KICK), // who has possession, and where
   pullFrom: null as THREE.Vector2 | null, // where on the screen the finger went down
   direction: null as Point | null, // which way the flick will go
-  shot: null as (Shot & { start: Point; direction: Point; length: number; drawn: number }) | null,
+  held: 0, // seconds the pencil has been under strain
+  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
@@ -235,7 +246,7 @@ function startTurn() {
   if (!team) {
     guide.finishPlacing();
     orderDots.hidden = true;
-    giveBall(kickOff(FIRST_KICK), "Kick off! Pull back anywhere and let go to flick");
+    giveBall(kickOff(FIRST_KICK), "Kick off! Pull back and let go. Hold too long and it shakes");
     return;
   }
 
@@ -318,9 +329,10 @@ function giveBall(ball: Ball, message: string) {
   view.kick(ball);
 }
 
-function updateAiming() {
+function updateAiming(dt: number) {
   const { team, x, z } = game.ball;
   game.direction = null;
+  let strength = 0; // how far back the pencil is pulled, from 0 to 1
 
   // Like a pool cue: pull back, and the line goes the opposite way.
   // You can pull from anywhere. We pretend the finger started on the ball.
@@ -330,48 +342,77 @@ function updateAiming() {
     if (finger) {
       const pull = { x: x - finger.x, z: z - finger.z };
       const length = Math.hypot(pull.x, pull.z);
-      const direction = { x: pull.x / length, z: pull.z / length };
-      if (length > FLICK.minimumPull && !leavesPitchAtOnce(game.ball, direction)) game.direction = direction;
+      const direction = tremble({ x: pull.x / length, z: pull.z / length });
+      if (length > FLICK.minimumPull && !leavesPitchAtOnce(game.ball, direction)) {
+        game.direction = direction;
+        strength = Math.min(length / FLICK.fullPull, 1);
+      }
     }
   }
 
   const d = game.direction;
-  // The finger holds the top of the pencil, so the top tips towards the pull.
-  const lean = d ? new THREE.Vector3(-d.x, 0.8, -d.z) : view.onScreen(0.55, 0.75, 0.55); // out of the way
+  game.held = d ? game.held + dt : 0;
+  // The finger holds the top of the pencil, so the top tips towards the pull,
+  // and a little to the right so it does not hide the dots.
+  const tip = 0.25 + strength * 0.95;
+  const lean = d ? new THREE.Vector3(-d.x * tip, 0.8, -d.z * tip).add(view.onScreen(0.4, 0, 0)) : view.onScreen(0.55, 0.75, 0.55); // out of the way
   teamPencils[team].hold(x, z, lean);
   aim.point(d);
   renderer.domElement.style.cursor = game.pullFrom ? "grabbing" : "grab";
 }
 
-function flick(direction: Point) {
-  const { x, z } = game.ball;
-  const start = { x: x + direction.x * PLAYER_RADIUS, z: z + direction.z * PLAYER_RADIUS };
-  const shot = shoot(game.ball, direction, game.players);
-  const length = Math.hypot(shot.end.x - start.x, shot.end.z - start.z);
-  game.shot = { ...shot, start, direction, length, drawn: 0 };
-  goTo("shooting");
-  hint.textContent = "";
-  if (!view.canSee(shot.end)) view.wholePitch(); // always see where the line goes
-  aim.hide();
-  renderer.domElement.style.cursor = "";
-
-  // The tip slips forward from under the finger.
-  const lean = new THREE.Vector3(-direction.x * 1.8, 0.7, -direction.z * 1.8);
-  teamPencils[game.ball.team].hold(start.x + direction.x * 0.35, start.z + direction.z * 0.35, lean);
+// The longer the finger presses, the more the pencil shakes. What you see is what you
+// get: the flick goes wherever the pencil is pointing at the moment you let go.
+function tremble({ x, z }: Point): Point {
+  if (lessMotion.matches) return { x, z };
+  const strain = Math.min(game.held / FLICK.strain, 1);
+  const degrees = THREE.MathUtils.lerp(FLICK.shake[0], FLICK.shake[1], strain ** 2);
+  const t = game.time;
+  const wave = Math.sin(t * 9.1) * 0.55 + Math.sin(t * 23.7 + 1) * 0.3 + Math.sin(t * 61) * 0.15;
+  const angle = THREE.MathUtils.degToRad(degrees * wave);
+  return {
+    x: x * Math.cos(angle) - z * Math.sin(angle),
+    z: x * Math.sin(angle) + z * Math.cos(angle),
+  };
 }
 
+function flick(direction: Point) {
+  const { team, x, z } = game.ball;
+  const start = { x, z };
+  const shot = shoot(game.ball, direction, game.players);
+  const length = Math.hypot(shot.end.x - x, shot.end.z - z);
+  game.shot = { ...shot, start, direction, length, step: "mark" };
+  goTo("shooting");
+  hint.textContent = "";
+  aim.hide();
+  renderer.domElement.style.cursor = "";
+  teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots);
+}
+
+// First the mark, then the ruler, then read along the ruler to see where the ball went.
 function updateShooting() {
   const shot = game.shot!;
-  if (!view.ready) game.time = 0; // wait for the cut
-  const seconds = FLICK.quickest + FLICK.perUnit * shot.length;
-  const t = lessMotion.matches ? 1 : progress([0, seconds]);
-  const reached = shot.length * (1 - (1 - t) ** 2); // quick off the tip, then slowing down
-  for (; shot.drawn < reached; shot.drawn += 0.004) {
-    const x = shot.start.x + shot.direction.x * shot.drawn;
-    const z = shot.start.z + shot.direction.z * shot.drawn;
-    page.shots.mark(x, z, 0.085, TEAM_INK[game.ball.team]);
+  const { start, direction, length } = shot;
+
+  if (shot.step === "mark" && game.time > RULER.wait) {
+    shot.step = "ruler";
+    teamPencils[game.ball.team].rest();
+    if (!view.canSee(shot.end)) view.wholePitch(); // always see where it goes
   }
-  if (game.time > seconds + FLICK.pause) finishShot(shot);
+  if (shot.step === "ruler" && view.ready) {
+    shot.step = "reading";
+    game.time = 0;
+    ruler.lay(start, direction, length);
+  }
+  if (shot.step === "reading") {
+    const arrives = RULER.settle + RULER.perUnit * length;
+    const read = length * progress([RULER.settle, arrives]);
+    aim.travel({ x: start.x + direction.x * read, z: start.z + direction.z * read });
+    if (game.time > arrives + RULER.pause) {
+      ruler.lift();
+      finishShot(shot);
+    }
+  }
 }
 
 function finishShot({ result }: Shot) {
@@ -444,11 +485,12 @@ function update(dt: number) {
   teamPencils[2].update(dt);
   guide.update(dt);
   aim.update(dt);
+  ruler.update(dt);
   planes.update(dt);
   if (game.screen === "menu") updateMenu();
   else if (game.screen === "opening") updateOpening();
   else if (game.screen === "placing") updatePlacing();
-  else if (game.screen === "aiming") updateAiming();
+  else if (game.screen === "aiming") updateAiming(dt);
   else if (game.screen === "shooting") updateShooting();
   else updateGoal();
 

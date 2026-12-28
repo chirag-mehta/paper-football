@@ -4,7 +4,7 @@ import { TEAM_COLORS } from "./guide";
 
 // Shows who has possession (a pulsing ring) and which way they are about to flick (a few dots).
 
-const GUIDE_LENGTH = 1.4; // how far ahead the dots reach. Shorter makes the game harder.
+const GUIDE_LENGTH = 1.1; // how far ahead the dots reach. Shorter makes the game harder.
 const DOTS = 6;
 
 type Point = { x: number; z: number };
@@ -44,6 +44,14 @@ export class Aim {
       const distance = 0.55 + (i / (DOTS - 1)) * (GUIDE_LENGTH - 0.55);
       dot.position.set(direction.x * distance, 0, direction.z * distance);
     });
+  }
+
+  // Slide the ring along the ruler to show where the ball went.
+  travel({ x, z }: Point) {
+    this.group.visible = true;
+    this.group.position.x = x;
+    this.group.position.z = z;
+    this.point(null);
   }
 
   hide() {
