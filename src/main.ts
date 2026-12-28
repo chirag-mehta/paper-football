@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
 import { DOODLES, PITCH, letter, letterWidth, playerMark, wordWidth } from "./drawings";
-import { Aim } from "./objects/aim";
 import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
+import { BALL_RADIUS, Football } from "./objects/football";
 import { Guide, TEAM_COLORS } from "./objects/guide";
 import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { Paper } from "./objects/paper";
@@ -40,10 +40,16 @@ const FLICK = {
   mark: 0.65, // how long a mark it leaves, in page units
 };
 const RULER = {
-  wait: 0.75, // look at the mark first
-  settle: 0.4, // the ruler arriving
-  perUnit: 0.09, // reading along it, for every page unit
-  pause: 0.5, // a moment to see what it hit
+  wait: 0.7, // look at the mark first
+  settle: 0.6, // the ruler arriving, and a moment to look along it
+  pause: 0.55, // a moment to see what it hit
+};
+const ROLL = {
+  slow: 2, // page units per second, as it sets off
+  fast: 8,
+  arriving: 4.5,
+  speedUp: 0.2, // seconds
+  slowDown: 1.6, // page units before the end
 };
 const GOAL_SECONDS = 3.4;
 const OLE = 3; // passes in a row before the crowd shouts at every one
@@ -93,8 +99,8 @@ page.group.position.y = PAGE_Y;
 const planes = new Planes();
 const guide = new Guide(sharpness); // shows which goal is whose, and where players can go
 guide.group.position.y = PAGE_Y;
-const aim = new Aim(); // shows who has the ball and where they are aiming
-aim.group.position.y = PAGE_Y + 0.05;
+const football = new Football();
+football.group.position.y = PAGE_Y + 0.02;
 const ruler = new Ruler(sharpness); // shows where a flick sent the ball
 ruler.group.position.y = PAGE_Y;
 
@@ -119,7 +125,7 @@ const teamPencils: Record<Team, Pencil> = {
   ),
 };
 
-scene.add(desk, notebook.group, page.group, planes.group, guide.group, aim.group, ruler.group);
+scene.add(desk, notebook.group, page.group, planes.group, guide.group, football.group, ruler.group);
 const fingers: Record<Team, Finger> = { 1: new Finger(TEAM_COLORS[1]), 2: new Finger(TEAM_COLORS[2]) };
 scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model, fingers[1].model, fingers[2].model);
 
@@ -145,7 +151,7 @@ const game = {
   passes: 0, // in a row, without losing the ball
   touched: 0, // when the pencil was last held, on this turn
   waveAt: Infinity, // when to start a Mexican wave, on this turn
-  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading"; ticks: number }) | null,
+  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "arrived"; rolled: number }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
@@ -380,9 +386,9 @@ function giveBall(ball: Ball, message: string) {
   hint.textContent = message;
   scoreText.hidden = false;
   hud.classList.add("kicking");
-  aim.possession(ball, team);
   teamPencils[otherTeam(team)].rest();
   view.kick(ball);
+  football.place(ball);
 }
 
 // Is the mouse on the pencil of whoever has the ball?
@@ -483,11 +489,10 @@ function flick(direction: Point) {
   const start = { x, z };
   const shot = shoot(game.ball, direction, game.players);
   const length = Math.hypot(shot.end.x - x, shot.end.z - z);
-  game.shot = { ...shot, start, direction, length, step: "mark", ticks: 0 };
+  game.shot = { ...shot, start, direction, length, step: "mark", rolled: Math.min(FLICK.mark + BALL_RADIUS, length) };
   goTo("shooting");
   hint.textContent = "";
   game.grabbed = null;
-  aim.hide();
   renderer.domElement.style.cursor = "";
   teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots, view.onScreen(1, 0, 0));
   fingers[team].letGo();
@@ -495,10 +500,11 @@ function flick(direction: Point) {
   sing(null); // everyone watches the ball
   sound.kick();
   sparks.snap(start, team);
+  football.strike(start, direction, game.shot.rolled); // it stops just past the mark, so you can still see the line
 }
 
 // First the mark, then the ruler, then read along the ruler to see where the ball went.
-function updateShooting() {
+function updateShooting(dt: number) {
   const shot = game.shot!;
   const { start, direction, length } = shot;
 
@@ -514,16 +520,43 @@ function updateShooting() {
     sound.ruler();
     if (shot.result.kind === "goal" || length > 4) sound.gasp();
   }
-  if (shot.step === "reading") {
-    const arrives = RULER.settle + RULER.perUnit * length;
-    const read = length * progress([RULER.settle, arrives]);
-    if (Math.floor(read * 2) > shot.ticks) sound.tick((shot.ticks = Math.floor(read * 2)) / 2);
-    aim.travel({ x: start.x + direction.x * read, z: start.z + direction.z * read });
-    if (game.time > arrives + RULER.pause) {
-      ruler.lift();
-      finishShot(shot);
+  if (shot.step === "reading" && game.time > RULER.settle) {
+    const left = length - shot.rolled;
+    const speed = Math.min(
+      THREE.MathUtils.lerp(ROLL.slow, ROLL.fast, Math.min((game.time - RULER.settle) / ROLL.speedUp, 1)),
+      THREE.MathUtils.lerp(ROLL.arriving, ROLL.fast, Math.min(left / ROLL.slowDown, 1)),
+    );
+    const before = shot.rolled;
+    shot.rolled = Math.min(shot.rolled + speed * dt, length);
+    if (Math.floor(shot.rolled * 2) > Math.floor(before * 2)) sound.tick(shot.rolled);
+    football.rollTo({ x: start.x + direction.x * shot.rolled, z: start.z + direction.z * shot.rolled }, dt);
+    if (shot.rolled === length) {
+      shot.step = "arrived";
+      game.time = 0;
+      arrive(shot);
     }
   }
+  if (shot.step === "arrived" && game.time > RULER.pause) {
+    ruler.lift();
+    finishShot(shot);
+  }
+}
+
+// What the ball does when it gets there.
+function arrive({ result, end }: Shot) {
+  football.stop();
+  if (result.kind === "goal") {
+    sparks.snap(end, result.scorer);
+    return;
+  }
+  const { player, team, restart } = result.ball;
+  if (restart || !player) {
+    football.rubOut(); // out of play. It is drawn again where play restarts
+    return;
+  }
+  const stolen = team !== game.ball.team;
+  football.caught(player, stolen);
+  if (stolen) sparks.snap(player, team);
 }
 
 function finishShot({ result }: Shot) {
@@ -684,7 +717,7 @@ function update(dt: number) {
   fingers[1].update(dt);
   fingers[2].update(dt);
   guide.update(dt);
-  aim.update(dt);
+  football.update(dt);
   ruler.update(dt);
   planes.update(dt);
   sparks.update(dt);
@@ -693,7 +726,7 @@ function update(dt: number) {
   else if (game.screen === "opening") updateOpening();
   else if (game.screen === "placing") updatePlacing();
   else if (game.screen === "aiming") updateAiming(dt);
-  else if (game.screen === "shooting") updateShooting();
+  else if (game.screen === "shooting") updateShooting(dt);
   else if (game.screen === "goal") updateGoal();
 
   view.update(dt);
