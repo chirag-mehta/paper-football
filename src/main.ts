@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
 import type { Level } from "./brain";
-import type { Moment } from "./commentary";
+import { LOOKING } from "./commentary";
 import { GOALS, PITCH, playerMark } from "./drawings";
 import { Balance, FLICK, STUBBORN, onlyLean } from "./flick";
 import { Intro } from "./intro";
@@ -19,13 +19,14 @@ import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
 import {
   type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, MIN_DISTANCE, ORDER, type Player, type Point, type Shot, type Team,
-  attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot, openGoal,
+  attackingEnd, kickOff, mayKick, otherTeam, reach, shoot, whyNot, openGoal,
 } from "./rules";
 import { Practice } from "./practice";
 import { Mind, Rival } from "./rival";
 import { type Match, forgetMatch, loadMatch, loadNames, loadOpponent, saveMatch, saveNames, saveOpponent } from "./save";
 import { SetPieces } from "./objects/setpieces";
 import { Sound } from "./sound";
+import { BIG, REAL_CHANCE, SMALL_TALK, Story } from "./story";
 import { View, easeInOut } from "./view";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
@@ -54,7 +55,6 @@ const ROLL = {
 };
 // A chance to score changes everything: how it looks, how it sounds and how time passes.
 const CHANCE = {
-  gap: 8, // degrees of open goal that make a real chance
   nerves: 0.3, // how tense it is before you even touch the pencil
   slowFrom: 2.6, // a shot slows down this close to the goal line, in page units
   slowest: 1.5, // page units per second
@@ -70,6 +70,7 @@ const KICK_OFF = "Kick off! Play it back to your team";
 const GOAL_SECONDS = 3.4;
 const OLE = 3; // passes in a row before the crowd shouts at every one
 const PATIENCE = 12; // seconds before the crowd claps you on
+const NUDGES = [8, 18, 30]; // seconds after which the commentator says something about it
 const WAVE_CHANCE = 0.3; // of a Mexican wave, on a turn where you take your time
 
 // --- Renderer: draws the scene onto the page ---
@@ -149,6 +150,7 @@ const setPieces = new SetPieces(); // the corner flag, the thrower and the highl
 setPieces.group.position.y = PAGE_Y;
 scene.add(fans.group, sparks.group, setPieces.group);
 const sound = new Sound();
+sound.onSaid = ({ moment }) => story?.said(moment);
 
 // --- Game state: the facts about the current game ---
 const game = {
@@ -173,6 +175,8 @@ const game = {
   shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "flying" | "arrived"; rolled: number; meaning: Meaning; opensUp: number }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
+
+let story: Story | null = null; // what the commentator knows about this match
 
 const balance = new Balance(); // of the pencil that is about to kick
 
@@ -304,7 +308,6 @@ function startPlacing() {
   goTo("placing");
   football.group.position.y = PAGE_Y + 0.02;
   sound.setMood("placing");
-  sound.say("placing");
   guide.show(game.names);
   hud.hidden = false;
   resetButton.hidden = false;
@@ -339,6 +342,7 @@ function startTurn() {
   }
 
   saveMatch(game);
+  if (game.turn % 4 === 0) sound.say([{ moment: "placing", us: team, weight: SMALL_TALK }]);
   const number = ORDER.slice(0, game.turn).filter((t) => t === team).length;
   const total = ORDER.filter((t) => t === team).length;
   const who = isComputer(team) ? "Computer places" : rival ? "Place" : `${game.names[team]}, place`;
@@ -500,7 +504,8 @@ function startMatch(message: string) {
   game.passes = 0;
   followMatch();
   blowWhistle("long");
-  sound.say("start");
+  story = new Story(game.players);
+  sound.say([{ moment: "opening", us: game.ball.team, weight: BIG }]);
   giveBall(game.ball, message);
 }
 
@@ -539,11 +544,11 @@ function giveBall(ball: Ball, message: string) {
   const computer = isComputer(team);
   game.waveAt = !computer && Math.random() < WAVE_CHANCE ? 3.5 : Infinity;
 
-  const chance = openGoal(ball, game.players) >= CHANCE.gap;
+  const chance = openGoal(ball, game.players) >= REAL_CHANCE;
   const winning = chance && game.score[team] === GOALS_TO_WIN - 1;
   game.chance = winning ? 1 : chance ? 0.7 : ball.restart === "corner" ? 0.35 : 0;
   setPieces.prepare(ball, chance);
-  if (chance) sound.say(winning ? "winner" : "chance");
+  sound.say(story!.look(ball, game.score), { patience: LOOKING });
   announceTurn(team, whoseTurn(team, chance, winning));
   hud.classList.toggle("chance", chance);
   hint.textContent = computer && message === KICK_OFF ? "" : message;
@@ -633,7 +638,7 @@ function updateAiming(dt: number) {
   }
   const corner = game.ball.restart === "corner"; // everyone claps along to a corner
   const waited = game.time - game.touched;
-  if (waited > PATIENCE && waited - dt <= PATIENCE) sound.say("waiting");
+  if (NUDGES.some((nudge) => waited > nudge && waited - dt <= nudge)) sound.say(story!.wait(game.ball));
   sound.clap(!pressing && (corner || waited > PATIENCE));
 
   const { angle, away, pressure } = balance;
@@ -706,12 +711,21 @@ function flick(direction: Point) {
   sound.heart = 0;
   view.push = 0;
   const shooting = game.shot.meaning === "shot";
-  if (shooting) sound.say("shot");
+  sound.say(story!.strike(game.ball, game.shot.meaning, reach(game.ball, direction)), { room: secondsToLand(game.shot) });
   sparks.puff(start, direction, shooting ? 1 : 0.4);
   view.jolt(direction, shooting ? 0.34 : 0.16);
   game.freeze = shooting ? FREEZE.shot : FREEZE.kick;
   if (flies) football.face(direction);
   else football.strike(start, direction, game.shot.rolled); // it stops just past the mark, so you can still see the line
+}
+
+// About how long the ball takes to get there, so the commentator knows how much time he has.
+function secondsToLand({ length, meaning }: Shot & { length: number; meaning: Meaning }) {
+  const { restart } = game.ball;
+  if (restart === "throw-in" || restart === "corner") {
+    return FLIGHT.wait + FLIGHT[restart].seconds + length * FLIGHT[restart].perUnitSeconds;
+  }
+  return RULER.wait + RULER.settle + 0.2 + length / 8 + (meaning === "shot" ? 0.9 : 0);
 }
 
 // Save what the kick leads to straight away, so nobody can take it back by reloading.
@@ -738,6 +752,8 @@ function resume({ level, names, score, players, ball }: Match) {
   if (game.turn < ORDER.length) return startTurn();
   guide.finishPlacing();
   quickButton.hidden = true;
+  story = new Story(players);
+  sound.say([{ moment: "resume", us: ball.team, weight: BIG }]);
   giveBall(ball, ball.restart === "kick-off" ? KICK_OFF : "Welcome back!");
 }
 
@@ -793,6 +809,7 @@ function updateShooting(dt: number) {
     if (shot.meaning !== "shot" && shot.rolled >= shot.opensUp) {
       shot.meaning = "shot";
       sound.gasp();
+      sound.say([{ moment: "goalward", us: game.ball.team, weight: BIG }], { room: (length - shot.rolled) / 3 });
     }
     const shooting = shot.meaning === "shot";
     const suspense = shooting ? THREE.MathUtils.clamp(1 - (toGoal - 0.5) / (CHANCE.slowFrom - 0.5), 0, 1) : 0;
@@ -825,12 +842,12 @@ function arrive({ result, end }: Shot) {
   football.stop();
   sound.heart = 0;
   feelTension(0);
+  sound.say(story!.land(game.ball, game.shot!, meaning, game.score));
   if (result.kind === "goal") {
     sparks.snap(end, result.scorer);
     football.hitNet(direction);
     sound.net();
     sound.roar();
-    sayGoal(result.scorer);
     view.jolt(direction, 0.5);
     game.freeze = FREEZE.goal;
     return;
@@ -841,9 +858,6 @@ function arrive({ result, end }: Shot) {
     const saved = player?.keeper && !restart;
     shout(saved ? "Saved!" : restart ? "So close!" : team === game.ball.team ? "Still alive!" : "Blocked!", saved ? team : game.ball.team);
     sound.groan();
-    if (saved) sound.say("save");
-    else if (restart) sound.say("miss");
-    else if (team !== game.ball.team) sound.say("block");
     if (saved) fans.celebrate(team, 1.2);
     if (!restart) {
       sound.thud();
@@ -859,20 +873,6 @@ function arrive({ result, end }: Shot) {
   if (stolen) sparks.snap(player, team);
 }
 
-// The goal, who scored it, and what it does to the match.
-function sayGoal(scorer: Team) {
-  const other = otherTeam(scorer);
-  const goals = game.score[scorer] + 1; // it isn't on the scoreboard yet
-  const own = scorer !== game.ball.team;
-  const lines: Moment[] = [own ? "ownGoal" : "goal"];
-  if (goals < GOALS_TO_WIN) {
-    lines.push(scorer === 1 ? "bluesGoal" : "redsGoal");
-    if (goals === game.score[other]) lines.push("level");
-    else if (goals === game.score[other] + 1 && goals > 1) lines.push(scorer === 1 ? "bluesLead" : "redsLead");
-  }
-  sound.say(...lines);
-}
-
 // One or two big words that come and go.
 const shoutText = document.querySelector<HTMLDivElement>("#shout")!;
 function shout(words: string, team: Team) {
@@ -885,7 +885,7 @@ function shout(words: string, team: Team) {
 function finishShot({ result }: Shot) {
   if (result.kind === "ball") {
     const message = describe(result.ball);
-    react(result.ball, game.shot!.meaning === "shot");
+    react(result.ball);
     giveBall(result.ball, game.passes >= OLE ? `Olé! ${game.passes} passes in a row` : message);
     return;
   }
@@ -910,12 +910,11 @@ function finishShot({ result }: Shot) {
 }
 
 // What the referee and the crowd make of it.
-function react({ team, restart }: Ball, shooting: boolean) {
+function react({ team, restart }: Ball) {
   const kicker = game.ball.team;
   const kept = team === kicker && !restart;
   game.passes = kept ? game.passes + 1 : 0;
   if (restart) blowWhistle("short");
-  if (!shooting) sayWhatHappened(team, restart, kept); // a shot already had its say
 
   if (game.passes >= OLE) {
     sound.cheer(0.8);
@@ -926,15 +925,6 @@ function react({ team, restart }: Ball, shooting: boolean) {
     sound.groan(); // a waste, or a steal
     if (!restart) sound.cheer(0.35);
   }
-}
-
-function sayWhatHappened(team: Team, restart: Ball["restart"], kept: boolean) {
-  if (restart === "throw-in") sound.say("throwIn");
-  else if (restart === "corner") sound.say("corner");
-  else if (restart) return;
-  else if (game.passes >= OLE) sound.say("ole");
-  else if (kept) sound.say("pass");
-  else sound.say(Math.random() < 0.6 ? "stolen" : team === 1 ? "bluesWinIt" : "redsWinIt");
 }
 
 // What just happened, in a few words.
@@ -969,10 +959,7 @@ function updateGoal() {
   goalText.hidden = true;
   const winner = ([1, 2] as Team[]).find((team) => game.score[team] >= GOALS_TO_WIN);
   if (winner) showWinner(winner);
-  else {
-    giveBall(game.ball, KICK_OFF);
-    sound.say("restart");
-  }
+  else giveBall(game.ball, KICK_OFF);
 }
 
 // --- The end of the match ---
@@ -983,7 +970,7 @@ function showWinner(winner: Team) {
   resetButton.hidden = true;
   sound.setMood("won");
   sound.roar();
-  sound.say(winner === 1 ? "bluesWin" : "redsWin");
+  sound.say(story!.end(winner, game.score));
   sing(winner);
   blowWhistle("end");
   fans.celebrate(winner, 8);

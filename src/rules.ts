@@ -75,6 +75,9 @@ export function mayKick(ball: Ball, direction: Point) {
   return distanceToEdges(ball, direction).nearest >= 0.01;
 }
 
+// How far it could go in this direction if nobody were in the way.
+export const reach = (from: Point, direction: Point) => distanceToEdges(from, direction).nearest;
+
 function distanceToEdges(from: Point, direction: Point) {
   const side = direction.x === 0 ? Infinity : ((Math.sign(direction.x) * PITCH_WIDTH) / 2 - from.x) / direction.x;
   const end = direction.z === 0 ? Infinity : ((Math.sign(direction.z) * PITCH_HEIGHT) / 2 - from.z) / direction.z;

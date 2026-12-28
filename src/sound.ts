@@ -1,6 +1,8 @@
-import { Commentator, type Moment } from "./commentary";
+import { Commentator } from "./commentary";
 import { type Loop, loadRecordings, noise, type Recording, type Recordings } from "./recordings";
 import type { Team } from "./rules";
+import type { Cue } from "./story";
+import { RecordedVoice } from "./voice";
 
 // Every sound in the game. The crowd, the whistle and the commentator are recordings. The pencil,
 // the ball, the music and everything else on the table is worked out by the browser.
@@ -50,6 +52,7 @@ export class Sound {
   private strain = 0;
   private nextRoll = 0;
   private nextBeat = 0;
+  onSaid = (_: Cue) => {}; // called when the commentator has really said something
   heart = 0; // how hard a heart is beating, from 0 to 1. For moments that matter
   private step = 0;
   private stepTime = 0;
@@ -97,6 +100,9 @@ export class Sound {
     lead.connect(paper).connect(this.scribbling);
     lead.start();
 
+    const voice = new RecordedVoice(ctx, this.microphone(ctx, gain(LOUDNESS.voice, this.master)));
+    this.commentator = new Commentator(voice, (cue) => this.onSaid(cue));
+
     this.stepTime = ctx.currentTime + 0.1;
     this.setMood(this.mood);
     loadRecordings(ctx).then((recordings) => {
@@ -109,9 +115,6 @@ export class Sound {
         loop.loop = true;
         loop.connect((this.layers[name] = gain(0, this.crowdBus)));
         loop.start(0, Math.random() * buffer.duration); // no two matches sound the same
-      }
-      if (recordings.commentary) {
-        this.commentator = new Commentator(ctx, recordings.commentary, this.microphone(ctx, gain(LOUDNESS.voice, this.master)));
       }
       this.settle(0.8);
     });
@@ -134,9 +137,9 @@ export class Sound {
     return rumble;
   }
 
-  // Tell the commentator what is going on. Several moments are said one after the other.
-  say(...moments: Moment[]) {
-    if (this.ctx?.state === "running") this.commentator?.say(...moments);
+  // Give the commentator something to say. See commentary.ts.
+  say(...cues: Parameters<Commentator["say"]>) {
+    if (this.ctx?.state === "running") this.commentator?.say(...cues);
   }
 
   toggle() {

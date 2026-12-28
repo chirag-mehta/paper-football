@@ -1,79 +1,105 @@
-import times from "./commentary-times.json"; // made by tools/commentary.py: where each line is in the recording
+import type lines from "../tools/commentary.json"; // only the names of the moments, not the words
+import type { Team } from "./rules";
+import { BIG, type Cue, NEWS, SMALL_TALK, type Weight } from "./story";
 
-export type Moment = keyof typeof times;
+export type Moment = keyof typeof lines;
 
-// Small talk fills a silence. News may wait a moment for its turn. Something big cuts in.
-const SMALL_TALK = 0;
-const NEWS = 1;
-const BIG = 2;
-const IMPORTANCE: Partial<Record<Moment, number>> = {
-  pass: SMALL_TALK, throwIn: SMALL_TALK, restart: SMALL_TALK, waiting: SMALL_TALK, placing: SMALL_TALK,
-  goal: BIG, ownGoal: BIG, save: BIG, miss: BIG, block: BIG, bluesWin: BIG, redsWin: BIG,
-}; // everything else is news
-const OFTEN: Partial<Record<Moment, number>> = { pass: 0.65, throwIn: 0.5, restart: 0.6 }; // the rest, always
-const BREATH = 2.5; // seconds of silence before any small talk
-const PATIENCE = 1.6; // seconds before news is old
-const GAP = 0.12; // between two lines in a row
+// When does the commentator speak, wait, interrupt or keep quiet? He has one voice, and says one
+// thing at a time. The voice itself is in voice.ts.
 
-type Line = { source: AudioBufferSourceNode; volume: GainNode; ends: number; importance: number };
+export type Take = { line: number; seconds: number }; // one way to say something, and how long it takes
+export interface Voice {
+  now(): number;
+  takes(moment: Moment, us: Team): Take[];
+  speak(moment: Moment, line: number, us: Team): void;
+  hush(): void; // stop in the middle of a word
+}
 
-// One voice, one line at a time, and never the same line again until all the others have had a turn.
+const PATIENCE: Record<Weight, number> = { 0: 0.7, 1: 1.5, 2: 2.2, 3: 3 }; // seconds before it is too late to say
+export const LOOKING = 3.5; // between two kicks there is more time
+const BREATH: Record<Weight, number> = { 0: 0.45, 1: 0.12, 2: 0.05, 3: 0 }; // silence between two lines
+const OFTEN: Partial<Record<Moment, number>> = { throwReady: 0.6, keeperHasIt: 0.3, longOne: 0.35 }; // the rest, always
+
+type Line = { weight: Weight; ends: number; passing: boolean };
+
 export class Commentator {
-  private unsaid: Partial<Record<Moment, number[]>> = {};
-  private next: Moment[] = [];
-  private stale = 0;
+  private unsaid = new Map<Moment, number[]>(); // never the same line again until all the others have had a turn
+  private last = new Map<Moment, number>();
+  private next: { cues: Cue[]; until: number; passing: boolean; room: number } | null = null;
   private line: Line | null = null;
-  private quietSince = -Infinity;
+  private quietFrom = -Infinity;
 
-  constructor(private ctx: AudioContext, private recording: AudioBuffer, private to: AudioNode) {}
+  constructor(private voice: Voice, private said: (cue: Cue) => void) {}
 
   get talking() {
     return this.line !== null;
   }
 
-  // Several moments are said one after the other.
-  say(...moments: Moment[]) {
-    const now = this.ctx.currentTime;
-    const importance = IMPORTANCE[moments[0]] ?? NEWS;
-    if (Math.random() > (OFTEN[moments[0]] ?? 1)) return;
-    if (importance === SMALL_TALK && (this.line || this.next.length || now - this.quietSince < BREATH)) return;
-    this.next = moments;
-    this.stale = now + PATIENCE;
-    if (this.line && importance === BIG && this.line.importance < BIG) {
-      this.line.volume.gain.setTargetAtTime(0, now, 0.03);
-      this.line.source.stop(now + 0.15);
-      this.line = null;
+  // The first cue matters most, and the others follow it.
+  // room: how many seconds he has, when something is about to happen. Those lines may be cut short.
+  // patience: how long the first one may wait for its turn.
+  say(cues: Cue[], { room = Infinity, patience = 0 } = {}) {
+    if (room < Infinity) this.next = null; // the time for looking around is over
+    if (!cues.length || Math.random() > (OFTEN[cues[0].moment] ?? 1)) return;
+    const now = this.voice.now();
+    const { weight } = cues[0];
+    const passing = room < Infinity;
+    this.finish(now);
+    // Something is about to happen, or a kick is over: whatever he was saying is old news.
+    if (this.line) {
+      const cutsIn = this.line.passing ? !passing : !patience && weight > this.line.weight && weight >= (passing ? NEWS : BIG);
+      if (cutsIn) {
+        this.voice.hush();
+        this.line = null;
+        this.quietFrom = now - 1;
+      } else if (passing) return; // too late to shout about it afterwards
     }
+    if (this.next && this.next.cues[0].weight > weight) return;
+    this.next = { cues, until: now + (patience || PATIENCE[weight]), passing, room: now + room };
     this.update();
   }
 
+  // Every frame.
   update() {
-    const now = this.ctx.currentTime;
-    if (this.line && now >= this.line.ends) {
-      this.line = null;
-      this.quietSince = now;
+    const now = this.voice.now();
+    this.finish(now);
+    const { next } = this;
+    if (this.line || !next) return;
+    if (now > next.until) return void (this.next = null);
+    if (now - this.quietFrom < BREATH[next.cues[0].weight]) return;
+    const cue = next.cues.shift()!;
+    const seconds = this.speak(cue, next.room - now);
+    if (!seconds) return void (this.next = null);
+    this.line = { weight: cue.weight, ends: now + seconds, passing: next.passing };
+    this.said(cue);
+    if (next.cues.length) next.until = this.line.ends + PATIENCE[NEWS]; // the rest of it follows on
+    else this.next = null;
+  }
+
+  private finish(now: number) {
+    if (!this.line || now < this.line.ends) return;
+    this.line = null;
+    this.quietFrom = now;
+  }
+
+  // Says it in words he hasn't used for the longest time, if they fit.
+  private speak({ moment, us }: Cue, room: number) {
+    const takes = this.voice.takes(moment, us);
+    if (!takes.length) return 0;
+    let left = (this.unsaid.get(moment) ?? []).filter((line) => takes.some((take) => take.line === line));
+    if (!left.length) {
+      left = takes.map((take) => take.line);
+      if (left.length > 1) left = left.filter((line) => line !== this.last.get(moment));
     }
-    if (this.line) return;
-    if (now > this.stale) this.next = [];
-    const moment = this.next.shift();
-    if (!moment) return;
-    this.speak(moment, now + 0.02);
-    if (this.next.length) this.stale = this.line!.ends + PATIENCE; // the rest of it follows on
-  }
-
-  private speak(moment: Moment, at: number) {
-    const [start, length] = times[moment][this.pick(moment)];
-    const source = this.ctx.createBufferSource();
-    source.buffer = this.recording;
-    const volume = this.ctx.createGain();
-    source.connect(volume).connect(this.to);
-    source.start(at, start, length);
-    this.line = { source, volume, ends: at + length + GAP, importance: IMPORTANCE[moment] ?? NEWS };
-  }
-
-  private pick(moment: Moment) {
-    let left = this.unsaid[moment];
-    if (!left?.length) left = this.unsaid[moment] = times[moment].map((_, i) => i);
-    return left.splice(Math.floor(Math.random() * left.length), 1)[0];
+    const seconds = (line: number) => takes.find((take) => take.line === line)!.seconds;
+    const fitting = left.filter((line) => seconds(line) <= room);
+    // Nothing fits? The shortest one will have to do, even if it is cut off.
+    const line = fitting.length
+      ? fitting[Math.floor(Math.random() * fitting.length)]
+      : left.reduce((a, b) => (seconds(b) < seconds(a) ? b : a));
+    this.unsaid.set(moment, left.filter((other) => other !== line));
+    this.last.set(moment, line);
+    this.voice.speak(moment, line, us);
+    return seconds(line);
   }
 }

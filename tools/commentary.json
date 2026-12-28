@@ -1,28 +1,957 @@
 {
-  "placing": { "mood": "warm", "lines": ["Good evening, and welcome to the match!", "The players are taking their places on the paper.", "What a crowd we have in tonight."] },
-  "start": { "mood": "excited", "lines": ["And we are under way!", "Here we go! The first team to score five goals wins.", "The whistle goes, and the match begins!"] },
-  "restart": { "mood": "warm", "lines": ["Back to the centre circle we go.", "And off we go again.", "Can they answer straight away?"] },
-  "pass": { "mood": "warm", "lines": ["Oh, that's a lovely pass.", "Nicely done.", "That's a good ball.", "Straight to a teammate.", "Very well played.", "They keep it moving."] },
-  "ole": { "mood": "excited", "lines": ["This is wonderful football!", "They can't get near the ball!", "Pass, after pass, after pass!"] },
-  "stolen": { "mood": "excited", "lines": ["Oh, it's cut out!", "Oh, they have given it away!", "Oh, that's given away.", "They've lost it!"] },
-  "bluesWinIt": { "mood": "warm", "lines": ["The Blues win it back.", "And now the Blues have it."] },
-  "redsWinIt": { "mood": "warm", "lines": ["The Reds win it back.", "And now the Reds have it."] },
-  "throwIn": { "mood": "warm", "lines": ["That's out for a throw.", "It's over the line.", "Just too far, and it's out."] },
-  "corner": { "mood": "excited", "lines": ["It's a corner!", "Corner kick. This could be dangerous.", "Here comes the corner, and the crowd is up!"] },
-  "chance": { "mood": "tense", "lines": ["Ooh, there's a chance here.", "The goal is open!", "They can see the goal from here.", "This is a real opportunity."] },
-  "winner": { "mood": "tense", "lines": ["This could be the winner!", "One kick away from glory.", "Score this, and it's all over."] },
-  "shot": { "mood": "excited", "lines": ["Here's the shot!", "They go for the shot!", "Going for goal!", "It's heading for the net!"] },
-  "goal": { "mood": "wild", "lines": ["Goal! What a goal!", "It's in! It's in the net!", "Oh, that is brilliant! What a goal!", "Goal! Just listen to that crowd!", "Oh, what a finish! Absolutely magnificent!"] },
-  "bluesGoal": { "mood": "wild", "lines": ["It's a goal for the Blues!", "The Blues have scored!"] },
-  "redsGoal": { "mood": "wild", "lines": ["It's a goal for the Reds!", "And the Reds have scored!"] },
-  "ownGoal": { "mood": "excited", "lines": ["Oh no! It's gone into their own net!", "Oh, dear me! It's an own goal!"] },
-  "save": { "mood": "excited", "lines": ["What a save!", "Saved! Brilliant goalkeeping!", "The keeper gets there!", "Oh, how did they keep that out?"] },
-  "miss": { "mood": "excited", "lines": ["Oh, so close!", "It's just wide!", "Oh, that's inches away!", "They'll be thinking about that one tonight."] },
-  "block": { "mood": "excited", "lines": ["It's blocked!", "That's great defending!", "Somebody got in the way!"] },
-  "level": { "mood": "excited", "lines": ["And we are all square!", "It's level! What a match!"] },
-  "bluesLead": { "mood": "warm", "lines": ["And the Blues are in front."] },
-  "redsLead": { "mood": "warm", "lines": ["And the Reds are in front."] },
-  "waiting": { "mood": "warm", "lines": ["Taking their time over this one.", "You could hear a pencil drop.", "The crowd would like to see it played."] },
-  "bluesWin": { "mood": "wild", "lines": ["It's all over! The Blues have won it!", "Full time! The Blues are champions!"] },
-  "redsWin": { "mood": "wild", "lines": ["It's all over! The Reds have won it!", "Full time! The Reds are champions!"] }
+ "placing": {
+  "mood": "warm",
+  "lines": [
+   "Good evening, and welcome!",
+   "Two teams, one sheet of paper. Let's see where they stand.",
+   "Choose your spots carefully. Nobody moves after this.",
+   "I love this part. Every match starts with a drawing.",
+   "Where they stand now is where they stand all night.",
+   "Oh, listen to that crowd. They can't wait."
+  ]
+ },
+ "opening": {
+  "mood": "excited",
+  "lines": [
+   "And we are off!",
+   "Here we go! First to five!",
+   "The whistle goes, and it begins!",
+   "Oh, I have waited all day for this. Off we go!",
+   "Five goals to win it. Come on, then!",
+   "And away we go, on this beautiful sheet of paper!"
+  ]
+ },
+ "resume": {
+  "mood": "warm",
+  "lines": [
+   "Now then, where were we?",
+   "You're back! So are we. Let's finish this.",
+   "Nobody has moved an inch. On we go!",
+   "Welcome back. It was just getting good."
+  ]
+ },
+ "restart": {
+  "mood": "warm",
+  "lines": [
+   "Off we go again.",
+   "Back to the middle.",
+   "Right. Start again, {us}.",
+   "Heads up, {us}. Plenty of time.",
+   "Can {us} hit straight back?",
+   "Deep breath, {us}.",
+   "Let's go again.",
+   "And we're moving again.",
+   "{us} get it going.",
+   "Shake it off. Go again.",
+   "Now, what have {us} got?",
+   "Come on, {us}, answer that!",
+   "Here we go again.",
+   "No time to sulk.",
+   "I've barely sat down!"
+  ]
+ },
+ "decider": {
+  "mood": "hush",
+  "lines": [
+   "Four goals each. The next one wins it.",
+   "Next goal wins. I can hardly breathe.",
+   "It all comes down to this.",
+   "One goal. That's all that's left.",
+   "Four each! Oh, my heart.",
+   "Whoever scores now, wins. That's it."
+  ]
+ },
+ "chance": {
+  "mood": "tense",
+  "lines": [
+   "Oh, hold on. There's a gap here.",
+   "{us} can see the goal!",
+   "Look at that space!",
+   "There's a way through!",
+   "Oh, it's on! It's on!",
+   "He could shoot from here!",
+   "That goal is wide open!",
+   "Surely a shot now!",
+   "Ooh, this looks good.",
+   "Don't look away now.",
+   "This is a real chance!",
+   "There it is! Go on!",
+   "Now then. Now then!",
+   "The keeper doesn't like this.",
+   "That's the gap they wanted!",
+   "Go on, have a go!"
+  ]
+ },
+ "matchPoint": {
+  "mood": "hush",
+  "lines": [
+   "This could win it.",
+   "This is it. This, right here.",
+   "One kick from glory.",
+   "Score this, and it's over.",
+   "I can't watch. I have to watch.",
+   "The whole match, on one flick.",
+   "Oh, steady hands now. Steady.",
+   "Everything comes down to this.",
+   "Nobody is breathing in here."
+  ]
+ },
+ "cornerReady": {
+  "mood": "tense",
+  "lines": [
+   "Everybody looks up. Here comes the corner.",
+   "Who's waiting for it?",
+   "{us} fancy this one.",
+   "Oh, I love a corner.",
+   "There are bodies everywhere in there.",
+   "A good one here could hurt {them}.",
+   "Short one, or right across the goal?",
+   "That keeper is nervous.",
+   "From here you can score directly, you know.",
+   "The corner flag is shaking. So am I."
+  ]
+ },
+ "cornerAgain": {
+  "mood": "amused",
+  "lines": [
+   "Another corner! Same again, please.",
+   "And another one! Everybody back in.",
+   "Haven't we just done this?",
+   "A second bite at it. Make it count!"
+  ]
+ },
+ "throwHigh": {
+  "mood": "tense",
+  "lines": [
+   "Oh, this throw is as good as a corner.",
+   "So close to goal. One good throw!",
+   "Look how near they are!",
+   "There's gold in this throw.",
+   "{them} don't want this here at all.",
+   "Get this right, and they're in!",
+   "This is a lovely place for a throw."
+  ]
+ },
+ "throwDeep": {
+  "mood": "tense",
+  "lines": [
+   "Careful now. This is a bad place to lose it.",
+   "Deep in their own half. Careful, {us}.",
+   "A tricky throw, this.",
+   "Just get it safe, {us}.",
+   "One slip here, and {them} are in.",
+   "I don't like this one bit."
+  ]
+ },
+ "throwReady": {
+  "mood": "warm",
+  "lines": [
+   "{us} with the throw.",
+   "Who wants it?",
+   "Looking around. Looking...",
+   "Somebody call for it!",
+   "There's a lovely little throw on here.",
+   "Take a good look first.",
+   "A new angle, all of a sudden.",
+   "Now, who's free?"
+  ]
+ },
+ "keeperHasIt": {
+  "mood": "warm",
+  "lines": [
+   "The keeper, looking up.",
+   "Now what, keeper?",
+   "From goalkeeper to playmaker.",
+   "Nice and calm, keeper.",
+   "The keeper has all the time in the world.",
+   "Go long? Or play it safe?",
+   "The keeper fancies himself with the ball, you know."
+  ]
+ },
+ "wait": {
+  "mood": "amused",
+  "lines": [
+   "Take your time. We've only got all night.",
+   "Thinking. Thinking...",
+   "The crowd is getting restless!",
+   "Somebody wake him up!",
+   "I could have drawn another pitch by now.",
+   "Any time you like!",
+   "Oh, this is careful. Very careful.",
+   "Come on, we're all getting old here!",
+   "He's measuring every inch of this.",
+   "The suspense is killing me!"
+  ]
+ },
+ "waitChance": {
+  "mood": "hush",
+  "lines": [
+   "Oh, take care with this. Take care.",
+   "Don't think too much. Just hit it.",
+   "The longer he waits, the smaller that goal gets.",
+   "You could hear a pencil drop.",
+   "Holding... holding...",
+   "Every heart in here has stopped."
+  ]
+ },
+ "shot": {
+  "mood": "wild",
+  "lines": [
+   "Shot!",
+   "He shoots!",
+   "He goes for it!",
+   "He hits it!",
+   "Has a go!",
+   "This is the shot!",
+   "Goes for goal!",
+   "He lets fly!",
+   "Oh, he's hit that!",
+   "Here's the shot!",
+   "Bang!",
+   "Straight for goal!",
+   "There it goes!",
+   "He's gone for it!",
+   "He's having a go!",
+   "Takes it on!",
+   "He pulls the trigger!",
+   "And he shoots!",
+   "Oh, go on!",
+   "This could be it!",
+   "Look out, keeper!",
+   "He fancies it!",
+   "Have some of that!",
+   "Hit with everything!"
+  ]
+ },
+ "goalward": {
+  "mood": "wild",
+  "lines": [
+   "Hang on, that's going in!",
+   "Wait, wait, wait!",
+   "Oh, look at this!",
+   "It's still going!",
+   "Nobody has stopped it!",
+   "Keeper! Keeper!"
+  ]
+ },
+ "cornerIn": {
+  "mood": "excited",
+  "lines": [
+   "In it comes!",
+   "Here it comes!",
+   "Into the box!",
+   "Swung in!",
+   "Up it goes, right into the middle!",
+   "And it's in the air!",
+   "Right across the goal!"
+  ]
+ },
+ "throwTaken": {
+  "mood": "bright",
+  "lines": [
+   "Up it goes!",
+   "In it comes!",
+   "And it's thrown!",
+   "Out of his hands...",
+   "Over the top!",
+   "Here it comes!",
+   "He's found somebody... has he?",
+   "Off it goes!",
+   "Hurls it in!",
+   "Let's see who wants it...",
+   "In the air..."
+  ]
+ },
+ "longOne": {
+  "mood": "excited",
+  "lines": [
+   "Oh, that's a long one!",
+   "All the way up the page!",
+   "Look at the length of that!",
+   "He's gone the whole way!",
+   "Right across the paper...",
+   "That's ambitious!",
+   "Oh, he's seen something!"
+  ]
+ },
+ "pass": {
+  "mood": "warm",
+  "lines": [
+   "Tidy.",
+   "Lovely.",
+   "Nicely done.",
+   "Good ball.",
+   "Yes, that's it.",
+   "And on it goes.",
+   "Simple. Good.",
+   "Well played.",
+   "Found him.",
+   "Neat, that.",
+   "Very nice.",
+   "That'll do.",
+   "Oh, that's sweet.",
+   "Kept it well.",
+   "On they go.",
+   "Keep it moving.",
+   "Right to his feet.",
+   "Good eyes.",
+   "{us} keep it.",
+   "Patient. I like it.",
+   "Clever.",
+   "No fuss at all.",
+   "Oh, that's pretty.",
+   "He makes it look easy.",
+   "That's how you do it.",
+   "Straight as an arrow.",
+   "Lovely stuff, {us}.",
+   "And another good one."
+  ]
+ },
+ "passHot": {
+  "mood": "tense",
+  "lines": [
+   "Oh, that's good. That is good!",
+   "Yes! He's found him!",
+   "Here come {us}!",
+   "They're getting closer!",
+   "Ooh, that was brave!",
+   "Right between them!",
+   "And he's through to him!",
+   "What a ball that is!",
+   "Oh, they're cutting them open!",
+   "{them} are in trouble here!",
+   "This is building. Can you feel it?",
+   "Keep going, {us}! Keep going!",
+   "What an eye! What a pass!",
+   "Threaded it! Beautiful!",
+   "Oh, this is getting serious!",
+   "{us} smell a goal here!",
+   "Oh, look at them go!",
+   "That's opened everything up!",
+   "{them} are all over the place!",
+   "Forward again! Always forward!",
+   "Who's stopping this? Nobody!",
+   "He saw that before any of us!",
+   "Up the page they come!"
+  ]
+ },
+ "passBack": {
+  "mood": "warm",
+  "lines": [
+   "Back to the keeper. Sensible.",
+   "All the way back.",
+   "Start again from the back.",
+   "Safe hands.",
+   "Backwards, to go forwards.",
+   "No shame in that. Start over.",
+   "Cautious, this."
+  ]
+ },
+ "return": {
+  "mood": "amused",
+  "lines": [
+   "Straight back to him!",
+   "There and back again.",
+   "And back it comes.",
+   "They're enjoying this, these two.",
+   "You have it. No, you have it!",
+   "Back where it came from."
+  ]
+ },
+ "run3": {
+  "mood": "excited",
+  "lines": [
+   "Three passes now. They're purring!",
+   "{them} can't get near it!",
+   "Pass, after pass, after pass!",
+   "Oh, this is lovely football.",
+   "They've found a rhythm now!",
+   "{us} are starting to enjoy themselves!",
+   "Round and round they go!",
+   "Listen to the crowd! They love this!"
+  ]
+ },
+ "run5": {
+  "mood": "wild",
+  "lines": [
+   "This is wonderful! Wonderful!",
+   "{them} are chasing shadows!",
+   "They could do this all night!",
+   "It's like a dance! On paper!",
+   "Somebody frame this!",
+   "I've never seen {us} play like this!"
+  ]
+ },
+ "run8": {
+  "mood": "wild",
+  "lines": [
+   "I have lost count! I have completely lost count!",
+   "Will they ever give it back?",
+   "This belongs in a museum!",
+   "They're not playing. They're showing off!"
+  ]
+ },
+ "intercept": {
+  "mood": "excited",
+  "lines": [
+   "Oh, it's cut out!",
+   "{them} read that!",
+   "Oh no, he's given it away!",
+   "{them} step in!",
+   "Taken off him!",
+   "Oh, that's careless.",
+   "Straight to the wrong man!",
+   "And {them} have it!",
+   "That was never getting through.",
+   "No! Right to {them}!",
+   "Snapped up!",
+   "Oh, what was he looking at?",
+   "{them} say thank you very much!",
+   "Lost it! Just like that.",
+   "He saw one player. He forgot the other.",
+   "Intercepted! Lovely bit of defending."
+  ]
+ },
+ "interceptDanger": {
+  "mood": "wild",
+  "lines": [
+   "Oh no, not there! Not there!",
+   "That is a terrible place to lose it!",
+   "{them} are in! They're in!",
+   "Oh, {us}, what have you done?",
+   "A gift! An absolute gift!",
+   "Danger! Big, big danger!",
+   "He's handed them a chance!",
+   "Oh, my word, that could cost them!"
+  ]
+ },
+ "keeperCollects": {
+  "mood": "warm",
+  "lines": [
+   "And the keeper gathers it.",
+   "Easy for the keeper.",
+   "The keeper says no, thank you.",
+   "Too close to the keeper.",
+   "That's just feeding the keeper.",
+   "Nobody there but the keeper.",
+   "The keeper hardly had to move.",
+   "He never moves, and he still caught it!"
+  ]
+ },
+ "block": {
+  "mood": "excited",
+  "lines": [
+   "Blocked!",
+   "Somebody got in the way!",
+   "Oh, what a block!",
+   "No way through!",
+   "Blocked! He stood his ground!",
+   "Off the defender!",
+   "Denied! By a man who hasn't moved all night!",
+   "He put his body on the line!",
+   "It hits a wall of one!",
+   "Oh, brilliant defending!",
+   "What a place to be standing!"
+  ]
+ },
+ "save": {
+  "mood": "wild",
+  "lines": [
+   "Saved!",
+   "What a save!",
+   "The keeper gets it!",
+   "Oh, brilliant, keeper!",
+   "No! Saved!",
+   "How did he stop that?",
+   "Off the stick arms! Saved!",
+   "The keeper stands tall!",
+   "Magnificent! What a stop!",
+   "Not today, says the keeper!",
+   "Oh, that was going in! Saved!",
+   "Straight at the keeper!",
+   "Two arms made of pencil, and nothing gets past them!",
+   "He's kept it out! He's kept it out!",
+   "Denied by the keeper!",
+   "Oh, you have to beat that man first!"
+  ]
+ },
+ "near": {
+  "mood": "gutted",
+  "lines": [
+   "Oh! So close!",
+   "Just wide!",
+   "Inches! That was inches!",
+   "Oh, that shaved the post!",
+   "No! How did that miss?",
+   "Heads in hands, everywhere.",
+   "Ohh, the width of a pencil line!",
+   "He thought that was in. So did I!",
+   "Agony!",
+   "How is that not in?",
+   "Another inch! Just one more inch!",
+   "The whole stadium thought that was in!",
+   "Whistles past the post!",
+   "Oh, you cannot get closer than that!",
+   "He's got his head in his hands!"
+  ]
+ },
+ "wide": {
+  "mood": "amused",
+  "lines": [
+   "Wide.",
+   "Nowhere near.",
+   "Oh dear.",
+   "That's off the page!",
+   "Well, he had a go.",
+   "High hopes. Wide shot.",
+   "That one's going in somebody's soup.",
+   "No, no, no. Wide.",
+   "Oh, he'll want that one back.",
+   "Not his finest moment.",
+   "Out it goes."
+  ]
+ },
+ "overLine": {
+  "mood": "gutted",
+  "lines": [
+   "Out for a goal kick.",
+   "Too much on it.",
+   "Off the end of the page.",
+   "Nobody there. Goal kick.",
+   "That runs away from everyone.",
+   "Oh, that's a waste.",
+   "And it's gone. Nobody even touched it.",
+   "A pass to absolutely nobody."
+  ]
+ },
+ "cornerGiven": {
+  "mood": "stunned",
+  "lines": [
+   "Over his own line! That's a corner!",
+   "Oh, he's put it out behind his own goal!",
+   "That's a corner, and he has nobody else to blame.",
+   "What a strange thing to do. Corner to {them}!",
+   "He's gone backwards, and off the page! Corner!",
+   "Oh, that is a present. Corner!",
+   "Corner to {them}! Out of nothing!",
+   "Panic! That's a corner."
+  ]
+ },
+ "throwGiven": {
+  "mood": "warm",
+  "lines": [
+   "Out for a throw.",
+   "Over the side it goes.",
+   "Off the edge of the page!",
+   "Out. {them} will take it.",
+   "That's gone out.",
+   "Too far. Throw-in.",
+   "And we've run out of paper.",
+   "Into the crowd!",
+   "Oh, he's kicked it clean off the pitch.",
+   "Out it goes. {them} to throw.",
+   "That ran away from him.",
+   "Nobody home over there."
+  ]
+ },
+ "disallowed": {
+  "mood": "stunned",
+  "lines": [
+   "It's in! Oh, no. It doesn't count!",
+   "Goal! No! You can't score from there!",
+   "He's found the net, and it means nothing!",
+   "What a finish! What a shame. No goal.",
+   "It's in the net! The rules say no!",
+   "Oh, you cruel, cruel little rule."
+  ]
+ },
+ "cornerFound": {
+  "mood": "excited",
+  "lines": [
+   "Oh, he's found him! What a ball in!",
+   "Yes! That's the one they wanted!",
+   "He's picked him out!",
+   "Perfect corner! Now finish it!",
+   "Down it comes, and {us} have it!",
+   "Right where it hurts!",
+   "Oh, what a corner! Go on!"
+  ]
+ },
+ "cornerCut": {
+  "mood": "excited",
+  "lines": [
+   "Cleared!",
+   "{them} get there first!",
+   "{them} win it! What a relief!",
+   "Read every inch of it.",
+   "All that fuss, and {them} have it.",
+   "Cut out! The danger's over!"
+  ]
+ },
+ "cornerWasted": {
+  "mood": "gutted",
+  "lines": [
+   "Oh, straight out! What a waste!",
+   "Over everybody!",
+   "He's missed the lot of them!",
+   "Well, that was a corner. Barely.",
+   "All that hope, and it's gone.",
+   "Nobody touched it! Not one of them!",
+   "Well, that helps nobody."
+  ]
+ },
+ "cornerGoal": {
+  "mood": "wild",
+  "lines": [
+   "Straight in from the corner! I don't believe it!",
+   "From the corner! Directly! Are you serious?",
+   "He meant that! I'm telling you, he meant that!",
+   "Oh, nobody touched it! Straight in!"
+  ]
+ },
+ "throwFound": {
+  "mood": "bright",
+  "lines": [
+   "Good throw!",
+   "Nicely found.",
+   "Straight to him.",
+   "That's a clever throw.",
+   "And {us} keep it.",
+   "Lovely, off the line.",
+   "Down to a friend.",
+   "Oh, that opens things up!",
+   "What an arm!"
+  ]
+ },
+ "throwCut": {
+  "mood": "excited",
+  "lines": [
+   "Straight to {them}!",
+   "Oh, what a throw! For the other team!",
+   "{them} pinch it!",
+   "That's a poor throw.",
+   "Thrown away. Quite literally.",
+   "Wrong shirt! Wrong shirt!",
+   "{them} were waiting for that!"
+  ]
+ },
+ "throwWasted": {
+  "mood": "amused",
+  "lines": [
+   "From one side to the other. Throw-in again!",
+   "In, and straight out again!",
+   "Well, we've changed sides.",
+   "He's thrown it off the page!",
+   "Is anybody going to keep this on the paper?",
+   "Out again! This is like tennis!",
+   "Out! Good heavens."
+  ]
+ },
+ "goal": {
+  "mood": "wild",
+  "lines": [
+   "GOAL!",
+   "It's in!",
+   "Goal! Goal! Goal!",
+   "Yes! It's in!",
+   "He's done it!",
+   "In the net! What a goal!",
+   "GOAL! Oh, get in!",
+   "Oh, that is beautiful! Goal!",
+   "Goal for {us}!",
+   "{us} score!",
+   "It's there! It's there!",
+   "What a finish!",
+   "Oh, yes! Take a bow!",
+   "Hit the net! Hit the net!",
+   "Unstoppable!",
+   "Get up! Get on your feet! Goal!",
+   "Straight past him! Goal!",
+   "GOAL! Oh, I love this game!",
+   "That's the one! That's in!",
+   "He never stood a chance! Goal!",
+   "Oh, what a strike!",
+   "Clinical! Goal!",
+   "{us}! {us}! {us}!",
+   "Pencil perfect! Goal!"
+  ]
+ },
+ "goalLong": {
+  "mood": "wild",
+  "lines": [
+   "From there? From THERE?",
+   "From the other end of the page! Goal!",
+   "That is outrageous! What a goal!",
+   "He saw it! Nobody else did! Goal!",
+   "Oh, from miles away!",
+   "The whole length of the paper! It's in!",
+   "You can't score from there! He just did!",
+   "All the way! It's gone all the way in!",
+   "He had a go from there, and it's in!",
+   "That will be shown a thousand times!",
+   "Who shoots from there? He does!",
+   "What an eye for goal! What a shot!"
+  ]
+ },
+ "ownGoal": {
+  "mood": "stunned",
+  "lines": [
+   "Oh no! His own goal! His own goal!",
+   "That's in the wrong net!",
+   "Oh, you poor man. Own goal.",
+   "I don't know what to say. Own goal.",
+   "He's beaten his own keeper!",
+   "No! No, no, no! Wrong way!"
+  ]
+ },
+ "winner": {
+  "mood": "wild",
+  "lines": [
+   "That's it! That's the winner!",
+   "It's over! {us} have won it!",
+   "Five! That's five! They've done it!",
+   "GOAL! That wins it! That wins everything!",
+   "Oh, scenes! Absolute scenes! {us} win!",
+   "They'll be talking about that one forever!",
+   "Unbelievable! {us} have done it!",
+   "It's all over! What a way to win it!"
+  ]
+ },
+ "level": {
+  "mood": "excited",
+  "lines": [
+   "And we're level!",
+   "All square! What a match!",
+   "{us} are level! Would you believe it!",
+   "Back on level terms!",
+   "They would not lie down! Level!",
+   "Level again! These two!"
+  ]
+ },
+ "ahead": {
+  "mood": "excited",
+  "lines": [
+   "And {us} lead!",
+   "{us} are in front!",
+   "That puts {us} ahead!",
+   "Now {us} have the lead!",
+   "{us} take the lead! Listen to that!",
+   "Advantage {us}!",
+   "It's {us} who go in front!",
+   "{us} have their noses in front!",
+   "And now {them} have to chase!"
+  ]
+ },
+ "oneAway": {
+  "mood": "tense",
+  "lines": [
+   "One more! {us} need just one more!",
+   "That's four! One goal from victory!",
+   "{us} can almost touch it now.",
+   "Four goals. One more, and it's done.",
+   "Four! Can anybody stop {us} now?",
+   "One more goal, and we can all go home happy."
+  ]
+ },
+ "pullBack": {
+  "mood": "tense",
+  "lines": [
+   "That's one back. Is there hope?",
+   "Don't write {us} off just yet!",
+   "Now, that's more like it, {us}!",
+   "{us} are not finished!",
+   "Well, well. Here come {us}."
+  ]
+ },
+ "runaway": {
+  "mood": "excited",
+  "lines": [
+   "{us} are running away with this!",
+   "{them} can't live with them!",
+   "This is turning into a show!",
+   "Somebody stop them!",
+   "It's getting rather painful for {them}."
+  ]
+ },
+ "twoQuick": {
+  "mood": "wild",
+  "lines": [
+   "Again! They've done it again!",
+   "{them} have barely touched it!",
+   "Blink, and you missed another one!",
+   "Two in a row! What is happening?",
+   "They've barely stopped celebrating the last one!",
+   "Goals are falling out of the sky!",
+   "{them} need to stop the bleeding!"
+  ]
+ },
+ "answer": {
+  "mood": "wild",
+  "lines": [
+   "Straight back! What an answer!",
+   "That lead lasted about ten seconds!",
+   "Oh, these two! Neither of them will stop!",
+   "You score, we score! Wonderful!",
+   "What a reply!"
+  ]
+ },
+ "comeback": {
+  "mood": "stunned",
+  "lines": [
+   "They're level. How on earth are they level?",
+   "They were buried. Buried! And now look!",
+   "I thought this was over. I really did."
+  ]
+ },
+ "fromCorner": {
+  "mood": "excited",
+  "lines": [
+   "And it all came from that corner!",
+   "That's what a corner is for!",
+   "A corner, a touch, a goal. Lovely.",
+   "They never dealt with that corner!"
+  ]
+ },
+ "fromThrow": {
+  "mood": "excited",
+  "lines": [
+   "And it started with a throw-in!",
+   "From a throw-in! Would you believe it!",
+   "One little throw, and look where we are!",
+   "Never, ever sleep at a throw-in!",
+   "That throw did all the damage!",
+   "Who needs corners? What a throw!",
+   "Straight from the touchline to the net! Well, nearly.",
+   "{them} switched off at the throw!"
+  ]
+ },
+ "fromRun": {
+  "mood": "excited",
+  "lines": [
+   "What a team goal! Pass after pass after pass!",
+   "Pass, pass, pass, goal. Perfect.",
+   "That was a painting, not a goal!",
+   "They passed it all the way into the net!"
+  ]
+ },
+ "samePair": {
+  "mood": "amused",
+  "lines": [
+   "These two again! They're inseparable.",
+   "Same pass, same man. It still works!",
+   "They know each other so well, those two.",
+   "I think those two are in love.",
+   "There it is again! The old favourite.",
+   "Nobody has worked that pass out yet!",
+   "That's their pass. That's the one they love.",
+   "Him to him. Again!",
+   "They could do that pass with their eyes shut!"
+  ]
+ },
+ "wall": {
+  "mood": "excited",
+  "lines": [
+   "Him again! He's everywhere!",
+   "He's read it again! That's the same man!",
+   "What a place to have put a man!",
+   "You'd think they'd stop kicking it at him!",
+   "He hasn't moved an inch, and he's won everything!",
+   "That spot on the paper is cursed!"
+  ]
+ },
+ "keeperWall": {
+  "mood": "wild",
+  "lines": [
+   "The keeper again! What a night he's having!",
+   "Nothing gets past this man!",
+   "He's stopped another one! Incredible!",
+   "How many is that now? He's a hero!",
+   "They'll name a pencil case after him!",
+   "That keeper is unbeatable tonight!"
+  ]
+ },
+ "keeperBeaten": {
+  "mood": "wild",
+  "lines": [
+   "They've finally beaten him!",
+   "Even he couldn't stop that one!",
+   "At last! There was a way past him!",
+   "After all those saves! Oh, keeper."
+  ]
+ },
+ "firstTouch": {
+  "mood": "amused",
+  "lines": [
+   "Oh, hello! We'd forgotten about you!",
+   "His first touch! He's been waiting all night!",
+   "At last, somebody passes to him!",
+   "I honestly thought he was a smudge.",
+   "Welcome to the match, my friend!",
+   "Look who's joined the party!",
+   "He exists! He really exists!",
+   "Finally! The loneliest man on the paper!",
+   "He's been standing there so patiently!"
+  ]
+ },
+ "turnedDown": {
+  "mood": "tense",
+  "lines": [
+   "He didn't shoot! Why didn't he shoot?",
+   "The goal was right there!",
+   "Oh, he's passed up the chance!",
+   "I'd have had a go. Wouldn't you?",
+   "He's looking for something even better. Brave."
+  ]
+ },
+ "turnedDownPaid": {
+  "mood": "amused",
+  "lines": [
+   "And I wanted him to shoot. Forgive me!",
+   "That's why he waited! Genius!",
+   "I take it all back. Brilliant!",
+   "He knew. He knew all along!"
+  ]
+ },
+ "turnedDownLost": {
+  "mood": "gutted",
+  "lines": [
+   "He should have shot!",
+   "Oh, he'll regret not shooting.",
+   "That chance won't come back.",
+   "And that's why you shoot!"
+  ]
+ },
+ "won": {
+  "mood": "wild",
+  "lines": [
+   "What a match! {us} are the champions!",
+   "{us} have won it! Oh, what a night!",
+   "Glory for {us}! On one sheet of paper!",
+   "It's {us}! And didn't they earn it!"
+  ]
+ },
+ "wonClose": {
+  "mood": "wild",
+  "lines": [
+   "Five goals to four! I need to lie down!",
+   "What a match! What a MATCH! {us} win it!",
+   "You will never see a closer one! {us}, by a single goal!"
+  ]
+ },
+ "wonEasy": {
+  "mood": "excited",
+  "lines": [
+   "That was a masterclass from {us}.",
+   "{us}, by a mile! Magnificent!",
+   "No arguments there. {us} were superb."
+  ]
+ },
+ "wonComeback": {
+  "mood": "stunned",
+  "lines": [
+   "They were nearly gone, and {us} have won it!",
+   "From nowhere! {us} came back from nowhere!",
+   "I'll tell my grandchildren about this. {us} win!"
+  ]
+ }
 }

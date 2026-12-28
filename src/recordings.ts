@@ -1,10 +1,10 @@
-// Real sounds of real crowds, a real whistle, and a commentator. See public/sounds/CREDITS.md.
+// Real sounds of real crowds, and a real whistle. The commentator is in voice.ts. See public/sounds/CREDITS.md.
 
 const LOOPS = { murmur: 3, "singing-1": 2.5, "singing-2": 3, jeer: 2, clapping: 0.5 }; // seconds to blend the ends together
 const NAMES = [
   "murmur", "singing-1", "singing-2", "jeer", "clapping",
   "roar-1", "roar-2", "goal", "cheer", "ooh-1", "ooh-2", "groan",
-  "whistle-short", "whistle-long", "whistle-end", "commentary",
+  "whistle-short", "whistle-long", "whistle-end",
 ] as const;
 export type Recording = (typeof NAMES)[number];
 export type Loop = keyof typeof LOOPS;
