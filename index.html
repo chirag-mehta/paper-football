@@ -154,16 +154,6 @@
       #sound.off .cross { display: inline; }
       #goal.team1 { color: #2f66c4; }
       #goal.team2 { color: #d2402f; }
-      #order { display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
-      #order li {
-        width: 12px; height: 12px; box-sizing: border-box;
-        border: 2px solid var(--team); border-radius: 50%;
-      }
-      #order[hidden] { display: none; }
-      #order .team1 { --team: #7fabf5; }
-      #order .team2 { --team: #f58a7c; border-radius: 3px; }
-      #order .done { background: var(--team); }
-      #order .now { background: #fff; box-shadow: 0 0 0 3px var(--team); }
       #hint {
         padding: 1px 14px 3px; border-radius: 8px; font-size: 19px;
         background: #3a383f; color: #fbf5e6; white-space: nowrap;
@@ -200,7 +190,6 @@
     <canvas id="last-picture" aria-hidden="true"></canvas>
     <div id="hud" hidden>
       <div id="turn" role="status"></div>
-      <ol id="order" aria-hidden="true"></ol>
       <div id="hint" role="status"></div>
     </div>
 

@@ -1,13 +1,36 @@
 import * as THREE from "three";
 import {
   BOX_DEPTH, BOX_WIDTH, CENTRE_RADIUS, GOAL_WIDTH, PITCH_HEIGHT, PITCH_WIDTH, PLAYER_RADIUS,
-  type Team,
+  ORDER, type Team,
 } from "../rules";
 import { PAGE_HEIGHT, PAGE_WIDTH, makeCanvas } from "./paper";
 
 // Help printed on the page: which goal is whose, and where players can't go.
 
 export const TEAM_COLORS: Record<Team, string> = { 1: "#2f66c4", 2: "#d2402f" };
+
+// Players still to be placed wait in the margin, next to the half their team defends.
+const BENCH = { x: 4.45, first: 0.9, gap: 0.78 };
+export const benchSpot = (team: Team, number: number) => ({
+  x: BENCH.x,
+  z: (BENCH.first + number * BENCH.gap) * (team === 1 ? 1 : -1),
+});
+
+// The outline of a player: a circle for team 1, a cross for team 2.
+function outline(team: Team, material: THREE.Material) {
+  const shape = new THREE.Group();
+  shape.rotation.x = -Math.PI / 2;
+  if (team === 1) {
+    shape.add(new THREE.Mesh(new THREE.RingGeometry(PLAYER_RADIUS - 0.03, PLAYER_RADIUS + 0.03, 40), material));
+    return shape;
+  }
+  for (const angle of [Math.PI / 4, -Math.PI / 4]) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.06), material);
+    line.rotation.z = angle;
+    shape.add(line);
+  }
+  return shape;
+}
 
 // A see-through sheet the size of the page that we can paint on.
 class Overlay {
@@ -52,31 +75,30 @@ export class Guide {
   private farHalf: Overlay; // out of bounds at a kick-off
   private refusing = 0; // from 0 to 1: how hard someone is trying to kick off the wrong way
   private time = 0;
-  // The preview under the mouse: a circle for team 1, a cross for team 2
-  private ghost = new THREE.Group();
+  // The preview under the mouse
   private ghostMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 });
-  private ghostShapes: Record<Team, THREE.Object3D>;
+  private ghosts = { 1: outline(1, this.ghostMaterial), 2: outline(2, this.ghostMaterial) };
+  // The players waiting in the margin, in the order they go on
+  private bench = ORDER.map((team, i) => {
+    const material = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team], transparent: true, opacity: 0 });
+    const home = benchSpot(team, ORDER.slice(0, i).filter((t) => t === team).length);
+    const shape = outline(team, material);
+    shape.position.set(home.x, 0.02, home.z);
+    return { shape, material, home };
+  });
+  private benchOpen = false;
+  private placed = 0;
+  private next = -1; // whose turn it is to go on, or -1
+  private inHand = false; // has the mouse picked them up?
+  still = false; // for people who prefer less motion
 
   constructor(sharpness: number) {
     this.names = new Overlay(0.002, sharpness);
     this.blocked = new Overlay(0.006, sharpness);
     this.farHalf = new Overlay(0.006, sharpness);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(PLAYER_RADIUS - 0.03, PLAYER_RADIUS + 0.03, 40),
-      this.ghostMaterial,
-    );
-    const cross = new THREE.Group();
-    for (const angle of [Math.PI / 4, -Math.PI / 4]) {
-      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.06), this.ghostMaterial);
-      line.rotation.z = angle;
-      cross.add(line);
-    }
-    this.ghostShapes = { 1: ring, 2: cross };
-    this.ghost.add(ring, cross);
-    this.ghost.rotation.x = -Math.PI / 2;
-    this.ghost.position.y = 0.02;
-    this.ghost.visible = false;
-    this.group.add(this.names.mesh, this.blocked.mesh, this.farHalf.mesh, this.ghost);
+    this.group.add(this.names.mesh, this.blocked.mesh, this.farHalf.mesh);
+    this.group.add(this.ghosts[1], this.ghosts[2], ...this.bench.map(({ shape }) => shape));
+    this.preview(null);
     this.paintBlocked();
     this.paintFarHalf();
   }
@@ -101,18 +123,38 @@ export class Guide {
 
   // Show where the next player would stand.
   preview(spot: { x: number; z: number; team: Team; allowed: boolean } | null) {
-    this.ghost.visible = spot !== null;
+    this.inHand = spot !== null;
+    for (const team of [1, 2] as Team[]) this.ghosts[team].visible = spot?.team === team;
     if (!spot) return;
-    this.ghost.position.x = spot.x;
-    this.ghost.position.z = spot.z;
-    this.ghostShapes[1].visible = spot.team === 1;
-    this.ghostShapes[2].visible = spot.team === 2;
+    this.ghosts[spot.team].position.set(spot.x, 0.02, spot.z);
     this.ghostMaterial.color.set(spot.allowed ? TEAM_COLORS[spot.team] : "#8a858c");
+  }
+
+  // Who has left the margin, and who goes on next (-1 for nobody).
+  showBench(placed: number, next: number) {
+    this.benchOpen = true;
+    this.placed = placed;
+    this.next = next;
   }
 
   finishPlacing() {
     this.blocked.target = 0;
+    this.benchOpen = false;
     this.preview(null);
+  }
+
+  private updateBench(dt: number) {
+    this.bench.forEach(({ shape, material, home }, i) => {
+      // An empty place stays behind, so you can see how many have gone and how many are left.
+      const gone = i < this.placed || (i === this.next && this.inHand);
+      const next = i === this.next && !gone;
+      const opacity = !this.benchOpen ? 0 : gone ? 0.14 : next ? 1 : 0.8;
+      material.opacity = THREE.MathUtils.damp(material.opacity, opacity, 12, dt);
+      shape.scale.setScalar(THREE.MathUtils.damp(shape.scale.x, next ? 1.7 : 1, 12, dt));
+      // The next player keeps running towards the pitch: put me on!
+      const eager = next && !this.still ? (0.5 - 0.5 * Math.cos(this.time * 3.4)) * 0.95 : 0;
+      shape.position.x = THREE.MathUtils.damp(shape.position.x, home.x - eager, 14, dt);
+    });
   }
 
   // At a kick-off, shade the half you can't play into. null = no kick-off.
@@ -132,6 +174,7 @@ export class Guide {
     this.names.update(dt);
     this.blocked.update(dt);
     this.farHalf.update(dt);
+    this.updateBench(dt);
     this.farHalf.mesh.position.x = Math.sin(this.time * 32) * 0.07 * this.refusing;
   }
 

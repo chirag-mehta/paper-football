@@ -6,7 +6,7 @@ import { lineUp } from "./lineup";
 import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
 import { BALL_RADIUS, Football } from "./objects/football";
-import { Guide, TEAM_COLORS } from "./objects/guide";
+import { Guide, TEAM_COLORS, benchSpot } from "./objects/guide";
 import { COVER_SCALE, COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { PAGE_HEIGHT, PAGE_WIDTH, Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
@@ -179,7 +179,7 @@ const menu = document.querySelector<HTMLFormElement>("#menu")!;
 const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-view.cutsOnly = fans.still = sparks.still = lessMotion.matches;
+view.cutsOnly = fans.still = sparks.still = guide.still = lessMotion.matches;
 
 // First the intro, then the menu, where the pencils practise little moves under the label.
 const cover = { ink: notebook.ink, y: COVER_Y };
@@ -243,7 +243,6 @@ const versus = document.querySelector<HTMLDivElement>("#versus")!;
 // --- Placing players, one at a time ---
 const hud = document.querySelector<HTMLDivElement>("#hud")!;
 const turnText = document.querySelector<HTMLDivElement>("#turn")!;
-const orderDots = document.querySelector<HTMLOListElement>("#order")!;
 const hint = document.querySelector<HTMLDivElement>("#hint")!;
 const scoreText = document.querySelector<HTMLDivElement>("#score")!; // the note is out of sight while kicking
 const goalText = document.querySelector<HTMLDivElement>("#goal")!;
@@ -280,20 +279,22 @@ function startTurn() {
     if (t !== team) teamPencils[t].rest();
   }
 
-  showOrder(game.turn, game.turn);
+  guide.showBench(game.turn, game.turn);
   quickButton.hidden = !team;
   quickButton.querySelector("span")!.textContent = game.turn ? "Place the rest for us" : "Place them for us";
 
   if (!team) {
     guide.finishPlacing();
-    orderDots.hidden = true;
     startMatch("Kick off! Push the pencil away from you, and the ball shoots back to your team");
     return;
   }
 
-  const again = ORDER[game.turn - 1] === team;
-  announceTurn(team, `${game.names[team]}, place ${again ? "another" : "a"} player`);
-  teamPencils[team].aim(3.6, team === 1 ? 2.5 : -2.5);
+  const number = ORDER.slice(0, game.turn).filter((t) => t === team).length;
+  const total = ORDER.filter((t) => t === team).length;
+  announceTurn(team, `${game.names[team]}, place player ${number + 1} of ${total}`);
+  if (number === 0) hint.textContent = "Click where you want them on the pitch";
+  const { x, z } = benchSpot(team, number);
+  teamPencils[team].aim(x + 0.35, z);
 }
 
 // For anyone who can't wait to kick: both pencils place everyone who is left, at the same time.
@@ -313,7 +314,7 @@ quickButton.addEventListener("click", () => {
     teamPencils[player.team].run(() => {
       sparks.snap(player, player.team);
       sound.place();
-      showOrder(++done, -1);
+      guide.showBench(++done, -1);
       game.filling!--;
       game.time = 0;
     });
@@ -326,17 +327,6 @@ function updateFilling() {
   game.filling = null;
   game.turn = ORDER.length;
   startTurn();
-}
-
-// The row of dots: how many players are on the page, and whose turn it is.
-function showOrder(done: number, now: number) {
-  orderDots.replaceChildren(
-    ...ORDER.map((team, i) => {
-      const dot = document.createElement("li");
-      dot.className = `team${team}${i < done ? " done" : ""}${i === now ? " now" : ""}`;
-      return dot;
-    }),
-  );
 }
 
 // Turn a position on the screen into a position on the page, by shooting a
@@ -391,7 +381,7 @@ function settle(dt: number) {
   if (placed.time === 0) {
     sparks.snap(placed, team);
     sound.place();
-    showOrder(game.turn + 1, -1);
+    guide.showBench(game.turn + 1, -1);
     teamPencils[team].rest();
   }
   placed.time += dt;
