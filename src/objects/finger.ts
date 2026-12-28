@@ -33,7 +33,6 @@ export class Finger {
     const skin = new THREE.MeshLambertMaterial({ color: SKIN });
     const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.castShadow = true;
       this.model.add(mesh);
       return mesh;
     };
@@ -43,7 +42,6 @@ export class Finger {
     nail.scale.set(0.17, 0.05, 0.15);
     nail.position.set(0.1, 0.515, 0);
     nail.rotation.z = 0.3;
-    nail.castShadow = false;
 
     // The rest of the hand is curled up out of the way, going into a sleeve.
     const fist = add(new THREE.SphereGeometry(1, 32, 24), skin);
