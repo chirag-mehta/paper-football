@@ -246,13 +246,17 @@
         100% { opacity: 0; transform: translateY(-14%); }
       }
       @keyframes shout-still { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+      /* On the page, just below your own goal, where you are already looking */
       #quick {
-        position: fixed; right: 188px; bottom: 16px; display: flex; align-items: center; gap: 9px;
-        padding: 3px 18px 6px 14px; font-size: 24px; cursor: pointer;
+        position: fixed; left: 50%; translate: -50%; bottom: 4.6vh; display: flex; align-items: center; gap: 0.35em;
+        padding: 0.1em 0.8em 0.22em 0.6em; font-size: clamp(22px, 4.4vh, 38px); white-space: nowrap; cursor: pointer;
+        box-shadow: 2px 5px 0 rgb(58 56 63 / 0.22);
         background: #ffd84d; border: 2.5px solid var(--pencil);
         border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
-        transition: transform 160ms var(--ease-out); animation: arrive 400ms var(--ease-out);
+        transition: transform 160ms var(--ease-out); animation: arrive 400ms var(--ease-out), nudge 6s 3s 3;
       }
+      #quick svg { width: 1.3em; height: 1em; }
+      @keyframes nudge { 0%, 14%, 100% { rotate: none; scale: none; } 3%, 9% { rotate: -2.5deg; scale: 1.06; } 6%, 12% { rotate: 2.5deg; scale: 1.06; } }
       #quick[hidden] { display: none; }
       #quick:active { transform: scale(0.96); }
       #quick:focus-visible { outline: 3px solid #fbf5e6; outline-offset: 3px; }
