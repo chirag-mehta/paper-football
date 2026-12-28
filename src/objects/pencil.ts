@@ -3,7 +3,7 @@ import type { Ink } from "./paper";
 
 // A pencil that works through a list of jobs: draw this, rub that out, wait.
 
-const LENGTH = 4.6;
+const LENGTH = 2.8;
 const RADIUS = 0.17;
 
 type Point = { x: number; z: number };
@@ -61,15 +61,15 @@ function buildModel(style: PencilStyle) {
 
   part(cylinder(0.055, 0.012, 0.2), style.lead, 0.1); // graphite
   part(cylinder(RADIUS * 0.96, 0.055, 0.45), "#e3b986", 0.425); // sharpened wood
-  part(cylinder(RADIUS, RADIUS, 3.3, 6), style.body, 2.3, { flatShading: true, roughness: 0.4 });
-  part(cylinder(RADIUS, RADIUS, 0.34), "#c3c7c9", 4.12, { metalness: 0.5, roughness: 0.35 });
-  for (const y of [4.02, 4.12, 4.22]) {
+  part(cylinder(RADIUS, RADIUS, 1.5, 6), style.body, 1.4, { flatShading: true, roughness: 0.4 });
+  part(cylinder(RADIUS, RADIUS, 0.34), "#c3c7c9", 2.32, { metalness: 0.5, roughness: 0.35 });
+  for (const y of [2.22, 2.32, 2.42]) {
     part(cylinder(RADIUS * 1.08, RADIUS * 1.08, 0.04), "#9da3a6", y, { metalness: 0.5 });
   }
-  part(cylinder(RADIUS * 0.94, RADIUS * 0.94, 0.22), "#ec8a8f", 4.4, { roughness: 0.95 }); // rubber
+  part(cylinder(RADIUS * 0.94, RADIUS * 0.94, 0.22), "#ec8a8f", 2.6, { roughness: 0.95 }); // rubber
   const cap = new THREE.SphereGeometry(RADIUS * 0.94, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
   cap.scale(1, 0.55, 1);
-  part(cap, "#ec8a8f", 4.51, { roughness: 0.95 });
+  part(cap, "#ec8a8f", 2.71, { roughness: 0.95 });
   return model;
 }
 
