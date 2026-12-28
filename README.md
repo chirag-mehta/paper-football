@@ -42,6 +42,7 @@ Built with Three.js, TypeScript and Vite, without a game engine.
 | `src/brain.ts`, `src/rival.ts` | The computer: how it thinks, and how it holds the pencil |
 | `src/objects/` | Everything on the desk: paper, pencils, ball, crowd |
 | `src/sound.ts` | The sounds, and when they play |
+| `src/story.ts`, `src/commentary.ts` | What the commentator notices and remembers, and when he says it |
 | `tools/` | How the crowd and the commentary were made, and a league where the computer plays itself |
 
-The crowd is real and the commentator is not: see the [sound credits](public/sounds/CREDITS.md).
+The crowd is real and the commentator is not. His voice is **Built with Fish Audio**: see the [sound credits](public/sounds/CREDITS.md).

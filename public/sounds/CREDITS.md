@@ -9,4 +9,6 @@ Real recordings from Freesound, all shared as Creative Commons 0 (free to use, n
 - [189821](https://freesound.org/s/189821/) by blaukreuz: a goal in Leipzig
 - [568995](https://freesound.org/s/568995/) by strongbot: a metal whistle
 
-The commentator is not a real person. The voice was made with [Chatterbox](https://github.com/resemble-ai/chatterbox) (MIT licence) from `tools/commentary.json`.
+## The commentator
+
+**Built with Fish Audio.** The commentator is not a real person: [Fish Audio Drama 3](https://huggingface.co/mlx-community/fish-audio-drama-3-4bit) made up the voice and read every line in `tools/commentary.json`. Its [licence](https://huggingface.co/mlx-community/fish-audio-drama-3-4bit/blob/main/LICENSE) is free for projects like this one, but not for every business.
