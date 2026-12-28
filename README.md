@@ -2,13 +2,15 @@
 
 The football game you played in the back of a school notebook, in 3D. Two players, one mouse, first to 5 goals.
 
+**[Play it here](https://paper-football-eta.vercel.app)** (on a computer, with the sound on)
+
 ![A hand pressing on a pencil, about to flick the ball at an open goal drawn on ruled paper](docs/chance.jpg)
 
 | | | |
 | --- | --- | --- |
 | ![A ruler shows where the shot is going](docs/shot.jpg) | ![Taking a corner next to a paper flag](docs/corner.jpg) | ![Goal! Confetti falls on the page](docs/goal.jpg) |
 
-## Run it
+## Run it yourself
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and a desktop browser.
 
