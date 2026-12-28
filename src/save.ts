@@ -73,6 +73,17 @@ export function loadTurned() {
   }
 }
 
+// Does anyone here know how to kick yet? If not, a drawn hand is quick to help.
+const KICKED = "paper-football kicked";
+export const saveKicked = () => write(KICKED, "yes");
+export function loadKicked() {
+  try {
+    return localStorage.getItem(KICKED) === "yes";
+  } catch {
+    return false;
+  }
+}
+
 function write(key: string, text: string) {
   try {
     localStorage.setItem(key, text);

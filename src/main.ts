@@ -23,7 +23,9 @@ import {
 } from "./rules";
 import { Practice } from "./practice";
 import { Mind, Rival } from "./rival";
-import { type Match, forgetMatch, loadMatch, loadNames, loadOpponent, saveMatch, saveNames, saveOpponent, loadTurned, saveTurned } from "./save";
+import { Help } from "./help";
+import { Coach, LESSON, goodIdea } from "./coach";
+import { type Match, forgetMatch, loadMatch, loadNames, loadOpponent, saveMatch, saveNames, saveOpponent, loadTurned, saveTurned, loadKicked, saveKicked } from "./save";
 import { SetPieces } from "./objects/setpieces";
 import { Sound } from "./sound";
 import { BIG, REAL_CHANCE, SMALL_TALK, Story } from "./story";
@@ -175,6 +177,9 @@ const game = {
   freeze: 0, // seconds left of time standing still
   waveAt: Infinity, // when to start a Mexican wave, on this turn
   shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "flying" | "arrived"; rolled: number; meaning: Meaning; opensUp: number }) | null,
+  mouseRested: 0, // seconds since it last moved
+  kicks: { 1: 0, 2: 0 } as Record<Team, number>, // since you opened the game
+  idea: null as Point | null, // where the drawn hand would kick or place, on this turn
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
@@ -203,6 +208,8 @@ function progress([start, end]: number[]) {
 }
 
 const view = new View(); // the camera
+const coach = new Coach(); // shows you what to do when you are stuck
+const help = new Help(); // the question mark
 
 // --- Menu ---
 const menu = document.querySelector<HTMLFormElement>("#menu")!;
@@ -211,6 +218,11 @@ const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 balance.steady = view.cutsOnly = fans.still = sparks.still = guide.still = setPieces.still = lessMotion.matches;
 guide.turnedBefore = loadTurned();
+coach.still = help.still = lessMotion.matches;
+const kickedBefore = loadKicked();
+// How long to wait before helping. Somebody who has done it before may just be thinking.
+const isNew = (team: Team) => !kickedBefore && game.kicks[team] < LESSON.learned;
+const patienceWith = (team: Team) => (isNew(team) ? LESSON.newcomer : LESSON.stuck);
 
 // First the intro, then the menu, where the pencils practise little moves under the label.
 const cover = { ink: notebook.ink, y: COVER_Y };
@@ -313,7 +325,7 @@ function startPlacing() {
   sound.setMood("placing");
   guide.show(game.names);
   hud.hidden = false;
-  resetButton.hidden = false;
+  resetButton.hidden = help.button.hidden = false;
   for (const keeper of KEEPERS) addPlayer(keeper);
   startTurn();
 }
@@ -327,6 +339,9 @@ function addPlayer(player: Player, speed = 9) {
 
 function startTurn() {
   const team = ORDER[game.turn];
+  game.touched = game.time;
+  game.idea = null;
+  coach.rest();
   guide.preview(null);
   hint.textContent = "";
   for (const t of [1, 2] as Team[]) {
@@ -386,6 +401,7 @@ quickButton.addEventListener("click", async () => {
   if (game.screen !== "placing" || game.filling !== null) return;
   let done = game.turn + (game.placed?.settling ? 1 : 0); // someone may still be on their way
   game.placed = null;
+  coach.rest();
   quickButton.hidden = true;
   guide.preview(null);
   hint.textContent = "";
@@ -429,6 +445,7 @@ function trackMouse(event: PointerEvent) {
     (event.clientX / window.innerWidth) * 2 - 1,
     1 - (event.clientY / window.innerHeight) * 2,
   );
+  game.mouseRested = 0;
 }
 window.addEventListener("pointermove", trackMouse);
 
@@ -481,7 +498,7 @@ function updateTurning(dt: number) {
     guide.turnedBefore = true;
     saveTurned();
   }
-  guide.turn(mayTurn ? game.ball : null, view.heading, turning);
+  guide.turn(mayTurn && !coach.showing ? game.ball : null, view.heading, turning);
 }
 
 function placePlayer() {
@@ -493,6 +510,7 @@ function placePlayer() {
 function putDown(spot: Point) {
   addPlayer({ team: ORDER[game.turn], x: spot.x, z: spot.z, keeper: false });
   game.placed = { x: spot.x, z: spot.z, settling: true, time: 0 };
+  coach.rest();
   guide.preview(null);
   hint.textContent = "";
   renderer.domElement.style.cursor = "";
@@ -521,6 +539,7 @@ function updatePlacing(dt: number) {
   if (game.filling !== null) return updateFilling();
   if (game.placed?.settling) return settle(dt);
   if (isComputer(ORDER[game.turn])) return updatePondering(dt);
+  if (showPlacing(dt)) return;
   const spot = onPage(game.mouse);
   if (!spot) return;
   const { x, z } = spot;
@@ -539,6 +558,29 @@ function updatePlacing(dt: number) {
   guide.preview(nearPage ? { x, z, team, allowed: !problem } : null);
   hint.textContent = nearPage && problem ? problem : "";
   renderer.domElement.style.cursor = nearPage ? (problem ? "not-allowed" : "none") : "";
+}
+
+// Nobody is placing anyone? Then a drawn hand carries the next player onto the pitch.
+function showPlacing(dt: number) {
+  const team = ORDER[game.turn];
+  const waited = Math.min(game.time - game.touched, game.mouseRested + patienceWith(team) - LESSON.still);
+  const show = coach.place(waited, patienceWith(team), dt);
+  if (!show) return false;
+  game.idea ??= lineUp(game.players, ORDER.slice(game.turn))[0];
+  const from = benchSpot(team, ORDER.slice(0, game.turn).filter((t) => t === team).length);
+  const x = THREE.MathUtils.lerp(from.x, game.idea.x, show.carried);
+  const z = THREE.MathUtils.lerp(from.z, game.idea.z, show.carried);
+  coach.point(onGlass(new THREE.Vector3(x, PAGE_Y, z)));
+  guide.preview(show.carrying ? { x, z, team, allowed: true } : null);
+  teamPencils[team].aim(x + 0.35 * (1 - show.carried), z);
+  renderer.domElement.style.cursor = "";
+  return true;
+}
+
+// Where on the screen is this, in pixels from the top left?
+function onGlass(point: THREE.Vector3) {
+  const { x, y } = point.clone().project(view.camera);
+  return { x: ((x + 1) / 2) * window.innerWidth, y: ((1 - y) / 2) * window.innerHeight };
 }
 
 function startMatch(message: string) {
@@ -582,6 +624,8 @@ function giveBall(ball: Ball, message: string) {
   sparks.clearPaper();
   sing(team);
   game.touched = 0;
+  game.idea = null;
+  coach.rest();
   const computer = isComputer(team);
   game.waveAt = !computer && Math.random() < WAVE_CHANCE ? 3.5 : Infinity;
 
@@ -666,6 +710,7 @@ function updateAiming(dt: number) {
   const forward = onlyLean(game.ball);
   if (forward && !pressing && !computer) wanted.y = forward * (lessMotion.matches ? 6 : 6 + 5 * Math.sin(game.time * 3));
   guide.refuse(forward ? THREE.MathUtils.clamp((-wanted.y * forward - STUBBORN) / 8, 0, 1) : 0);
+  showKick(wanted, pressing, dt);
   balance.update(wanted, pressing, forward, dt);
 
   // Take your time, and the crowd entertains itself. Take longer, and it claps you on.
@@ -700,6 +745,7 @@ function updateAiming(dt: number) {
     if (!pressing) spot.y += 0.22 + Math.sin(game.time * 3) * 0.05; // hovering, ready to press
     const left = goalOnTheRight(game.ball); // never cover the goal with your hand
     const side = computer ? -1 : 1; // the computer sits across the table
+    if (coach.aside > 0.01) spot.addScaledVector(view.onScreen(left ? -1 : 1, 0, 0), coach.aside * 1.5);
     fingers[team].press(spot, view.onScreen((left ? -0.8 : 0.8) * side, 0, 0.6 * side), pressure, left);
   }
   const holding = game.grabbed || game.turning !== null;
@@ -709,6 +755,26 @@ function updateAiming(dt: number) {
   if (!pressing || !balance.slips) return;
   if (mayKick(game.ball, direction)) flick(direction);
   else if (!forward && !computer) hint.textContent = "Aim onto the pitch";
+}
+
+// Nobody is kicking? Then a drawn hand leans the pencil, and an arrow shows which way the ball would go.
+function showKick(wanted: THREE.Vector2, pressing: boolean, dt: number) {
+  const { ball } = game;
+  const { team } = ball;
+  if (pressing || isComputer(team) || teamPencils[team].busy) {
+    coach.stop();
+    // Your first few times, the arrow is there while you do it yourself.
+    const learning = pressing && !isComputer(team) && isNew(team) && balance.angle > 3;
+    guide.way(learning ? ball : null, balance.direction, 0.7, balance.pressure, team);
+    if (pressing) coach.soon = false;
+    return;
+  }
+  const show = coach.kick(game.time - game.touched, patienceWith(team), dt);
+  if (!show) return guide.way(null);
+  game.idea ??= goodIdea(ball, game.players, game.chance >= 0.7);
+  wanted.set(-game.idea.x, -game.idea.z).multiplyScalar(show.lean * LESSON.lean);
+  guide.way(ball, game.idea, show.arrow, show.fade, team);
+  coach.point(onGlass(teamPencils[team].top));
 }
 
 // From the edge of the pitch we look across the box, so the goal is on one side.
@@ -730,6 +796,10 @@ function flick(direction: Point) {
   guide.turn(null);
   const { team, x, z } = game.ball;
   const start = { x, z };
+  if (!isComputer(team) && ++game.kicks[team] === LESSON.learned) saveKicked();
+  help.button.classList.remove("waving");
+  coach.rest();
+  guide.way(null);
   const shot = shoot(game.ball, direction, game.players);
   const length = Math.hypot(shot.end.x - x, shot.end.z - z);
   const flies = game.ball.restart === "throw-in" || game.ball.restart === "corner";
@@ -1033,7 +1103,7 @@ function showWinner(winner: Team) {
 // Same players in the same places. Whoever lost kicks off, which game.ball already says.
 document.querySelector("#rematch")!.addEventListener("click", () => {
   result.hidden = true;
-  resetButton.hidden = false;
+  resetButton.hidden = help.button.hidden = false;
   game.score = { 1: 0, 2: 0 };
   showScore();
   startMatch(KICK_OFF);
@@ -1047,6 +1117,15 @@ function startOver() {
   sessionStorage.setItem(SKIP_INTRO, "yes");
   location.reload();
 }
+// While you read the help, the match stands still. Then the drawn hand shows it once more, for real.
+help.onOpen = () => {
+  game.grabbed = game.turning = null;
+  held.clear();
+  sound.heart = 0;
+  sound.clap(false);
+};
+help.onClose = () => (coach.soon = true);
+coach.onStuck = () => help.wave();
 const resetButton = document.querySelector<HTMLButtonElement>("#reset")!;
 const resetQuestion = document.querySelector<HTMLDialogElement>("#reset-question")!;
 resetButton.addEventListener("click", () => {
@@ -1101,17 +1180,24 @@ view.beforeCut = () => {
 // --- Game loop ---
 // dt = seconds since the last frame.
 function update(dt: number) {
+  if (help.open) {
+    help.update(dt);
+    sound.update(false);
+    return;
+  }
   if (game.freeze > 0 && !lessMotion.matches) {
     game.freeze -= dt;
     return;
   }
   game.time += dt;
+  game.mouseRested += dt;
   pencil.update(dt);
   teamPencils[1].update(dt);
   teamPencils[2].update(dt);
   fingers[1].update(dt);
   fingers[2].update(dt);
   guide.update(dt);
+  coach.update(dt);
   football.update(dt);
   ruler.update(dt);
   intro.update(dt);

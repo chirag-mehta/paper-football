@@ -91,6 +91,7 @@ export class Guide {
   private next = -1; // whose turn it is to go on, or -1
   private inHand = false; // has the mouse picked them up?
   private turnArrows = new TurnArrows();
+  private wayOut = new WayOut();
   turnedBefore = false; // they know how to turn the view, so there is no need to point it out
   still = false; // for people who prefer less motion
 
@@ -100,7 +101,7 @@ export class Guide {
     this.farHalf = new Overlay(0.006, sharpness);
     this.group.add(this.names.mesh, this.blocked.mesh, this.farHalf.mesh);
     this.group.add(this.ghosts[1], this.ghosts[2], ...this.bench.map(({ shape }) => shape));
-    this.group.add(this.turnArrows.mesh);
+    this.group.add(this.turnArrows.mesh, this.wayOut.mesh);
     this.preview(null);
     this.paintBlocked();
     this.paintFarHalf();
@@ -183,6 +184,12 @@ export class Guide {
     mesh.rotation.set(-Math.PI / 2, 0, heading + sway);
   }
 
+  // An arrow out of the ball: this is the way it will go. null = no arrow.
+  // long goes from 0 to 1. It is always short, because the rest of the way is for you to judge.
+  way(ball: { x: number; z: number } | null, direction = { x: 0, z: 1 }, long = 0, opacity = 1, team: Team = 1) {
+    this.wayOut.show(ball, direction, long, opacity, TEAM_COLORS[team]);
+  }
+
   update(dt: number) {
     this.time += dt;
     this.turnArrows.update(dt);
@@ -261,6 +268,55 @@ class TurnArrows {
     material.opacity = THREE.MathUtils.damp(material.opacity, this.target, 8, dt);
     this.mesh.visible = material.opacity > 0.01;
   }
+}
+
+// One bold arrow in the colour of the team. It starts next to the ball.
+const WAY = { gap: 0.36, length: 2.5, width: 0.15, head: 0.4 };
+
+class WayOut {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private drawn = -1;
+
+  constructor() {
+    this.mesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.mesh.position.y = 0.014;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 3;
+  }
+
+  show(ball: { x: number; z: number } | null, direction: { x: number; z: number }, long: number, opacity: number, color: string) {
+    const { mesh } = this;
+    mesh.visible = ball !== null && long > 0.05 && opacity > 0.01;
+    if (!ball || !mesh.visible) return;
+    mesh.position.set(ball.x, mesh.position.y, ball.z);
+    mesh.rotation.y = Math.atan2(-direction.z, direction.x);
+    mesh.material.color.set(color);
+    mesh.material.opacity = opacity * 0.9;
+    if (Math.abs(long - this.drawn) < 0.005) return;
+    this.drawn = long;
+    mesh.geometry.dispose();
+    mesh.geometry = arrow(WAY.length * long);
+  }
+}
+
+// Flat on the page, pointing along x, with edges that are not quite straight.
+function arrow(length: number) {
+  const { gap, width, head } = WAY;
+  const neck = gap + Math.max(length - head, 0.02);
+  const size = Math.min(1, length / head);
+  const wobble = (x: number) => Math.sin(x * 9) * 0.012;
+  const steps = Array.from({ length: 9 }, (_, i) => gap + ((neck - gap) * i) / 8);
+  const shape = new THREE.Shape();
+  shape.moveTo(gap, width * 0.32);
+  for (const x of steps) shape.lineTo(x, width * 0.5 + wobble(x));
+  shape.lineTo(neck - 0.05 * size, 0.29 * size);
+  shape.lineTo(neck + head * size, 0.01);
+  shape.lineTo(neck - 0.03 * size, -0.28 * size);
+  for (const x of steps.reverse()) shape.lineTo(x, -width * 0.5 + wobble(x + 1));
+  return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
 }
 
 // Diagonal pencil lines

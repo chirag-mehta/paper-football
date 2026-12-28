@@ -168,12 +168,43 @@
         20%, 36%, 52%, 68% { transform: rotate(5deg); }
         100% { opacity: 0; transform: none; }
       }
-      #sound, #reset {
+      /* How to play: one card with moving pictures that you can try yourself */
+      #help-card {
+        border: 0; padding: 18px 26px 20px; width: min(540px, 92vw); max-height: 96vh; box-sizing: border-box; overflow: auto;
+        background: #fbf5e6; color: #3a383f; text-align: center; box-shadow: 4px 8px 20px rgb(0 0 0 / 0.3);
+      }
+      #help-card[open] { animation: pop 250ms var(--ease-out); }
+      #help-card::backdrop { background: rgb(18 26 24 / 0.45); }
+      #help-card h2 { margin: 0; font-size: 34px; font-weight: 400; line-height: 1.15; text-wrap: balance; }
+      #help-card p { margin: 2px 0 8px; font-size: 21px; line-height: 1.2; color: #625e64; text-wrap: balance; }
+      #help-card canvas { width: 100%; aspect-ratio: 48 / 31; touch-action: none; cursor: grab; border-radius: 4px; }
+      #help-card canvas:active { cursor: grabbing; }
+      #help-card nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+      #help-card nav div { display: flex; gap: 4px; }
+      #help-card button { padding: 3px 14px 6px; border: 2.5px solid transparent; border-radius: 6px; background: none; color: #625e64; font: inherit; font-size: 23px; cursor: pointer; transition: transform 140ms var(--ease-out); }
+      #help-card [aria-pressed="true"] { border-color: #3a383f; color: #3a383f; }
+      #help-card #help-close { background: #ffd84d; border-color: #3a383f; color: #3a383f; padding-inline: 22px; }
+      #help-card button:active { transform: scale(0.97); }
+      #help-card button:focus-visible { outline: 3px solid #2f66c4; outline-offset: 2px; }
+
+      /* A drawn hand that shows you what to do. The tip of its finger is at 0, 0. */
+      #pointer { position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity 220ms var(--ease-out); }
+      #pointer.here { opacity: 1; }
+      #pointer svg { display: block; margin: -5px 0 0 -21px; filter: drop-shadow(2px 4px 3px rgb(0 0 0 / 0.3)); transform-origin: 21px 5px; transition: transform 140ms var(--ease-out); }
+      #pointer.holding svg { transform: scale(0.86); }
+      #pointer i { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; box-sizing: border-box; border: 4px solid #ffd21f; border-radius: 50%; opacity: 0; transform: scale(0.5); transition: transform 260ms var(--ease-out), opacity 260ms var(--ease-out); }
+      #pointer.holding i { opacity: 1; transform: none; }
+
+      #sound, #reset, #help {
         position: fixed; right: 16px; bottom: 16px; display: grid; padding: 9px; cursor: pointer;
         border: 0; border-radius: 50%; background: #3a383f; color: #fbf5e6;
       }
       #reset { right: 72px; }
-      #reset[hidden] { display: none; }
+      #help { right: 128px; }
+      #reset[hidden], #help[hidden] { display: none; }
+      #help.waving svg { animation: wave 900ms var(--ease-out); }
+      #help.waving { background: #ffd84d; color: #3a383f; }
+      @keyframes wave { 20%, 60% { transform: rotate(-16deg) scale(1.15); } 40%, 80% { transform: rotate(14deg) scale(1.15); } }
       #reset-question { inset: 0; translate: none; margin: auto; border: 0; }
       #reset-question:not([open]) { display: none; }
       #reset-question::backdrop { background: rgb(18 26 24 / 0.45); }
@@ -205,7 +236,7 @@
       }
       @keyframes shout-still { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
       #quick {
-        position: fixed; right: 132px; bottom: 16px; display: flex; align-items: center; gap: 9px;
+        position: fixed; right: 188px; bottom: 16px; display: flex; align-items: center; gap: 9px;
         padding: 3px 18px 6px 14px; font-size: 24px; cursor: pointer;
         background: #ffd84d; border: 2.5px solid var(--pencil);
         border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
@@ -219,7 +250,7 @@
         #quick:active { transform: scale(0.96); }
       }
       @media (prefers-reduced-motion: reduce) {
-        #menu > :not(h1), #menu .loop path, #hud, #quick, #turn span, #score, #goal span, #result { animation: none; transition: none; }
+        #menu > :not(h1), #menu .loop path, #hud, #quick, #turn span, #score, #goal span, #result, #pointer, #pointer svg, #pointer i, #help svg, #help-card { animation: none; transition: none; }
         #whistle.blowing { animation: arrive 1100ms reverse; }
         #shout span { animation-name: shout-still; }
       }
@@ -272,6 +303,13 @@
         <circle cx="60" cy="60" r="9" fill="#3a383f" />
       </svg>
     </div>
+    <div id="pointer" aria-hidden="true">
+      <i></i>
+      <svg viewBox="0 0 60 70" width="60" height="70" fill="#fffaf0" stroke="#3a383f" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 38V10C16 3 26.500 3 26.500 10V29C27 23 36 23.500 36 30 37 25.500 45 26 45 33 46 29.500 53 30.500 53 37V48C53 60 46 67 34 67 23 67 19 61 14 53L5.500 42C2 36.500 9 31.500 13 35.500Z" />
+        <path d="M36 30V37M45 33V39" />
+      </svg>
+    </div>
     <button id="quick" hidden>
       <svg viewBox="0 0 34 26" width="34" height="26" fill="none" stroke-width="3" stroke-linecap="round" aria-hidden="true">
         <path d="M10 4C15 4 17 8 16 11 15 16 10 17 7 15 3 12 4 5 10 4" stroke="#2f66c4" />
@@ -279,6 +317,17 @@
       </svg>
       <span></span>
     </button>
+    <button id="help" aria-label="How to play" title="How to play" hidden>
+      <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9.500 11C9.500 1.500 23 2.500 22.500 10.500 22.200 15.500 16 15.500 16 21M16 27.300V27.500" />
+      </svg>
+    </button>
+    <dialog id="help-card" aria-labelledby="help-title">
+      <h2 id="help-title"></h2>
+      <p></p>
+      <canvas></canvas>
+      <nav><div></div><button id="help-close">Play</button></nav>
+    </dialog>
     <button id="reset" aria-label="Start over" title="Start over" hidden>
       <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 9 A11 11 0 1 1 5 17 M7.500 3 L7.500 10 L14.500 10" />

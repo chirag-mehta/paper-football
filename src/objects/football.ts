@@ -18,6 +18,12 @@ type Dot = [x: number, y: number];
 
 let drawings: THREE.Texture[] | null = null; // drawn once, and shared by every ball
 
+// The same ball, for somewhere else on the screen. edge: how much wider the picture is than the ball.
+export function ballPicture() {
+  drawings ??= Array.from({ length: STAGES }, (_, i) => drawBall((i / STAGES) * Math.PI * 2));
+  return { canvas: drawings[0].image as HTMLCanvasElement, edge: EDGE };
+}
+
 export class Football {
   readonly group = new THREE.Group();
   private aimed = new THREE.Group(); // points the way it is going, so it squashes along that line

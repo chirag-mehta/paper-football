@@ -30,6 +30,8 @@ Then open the address it prints.
    To see the angle better, drag the paper (or use the left and right arrow keys) to turn it around the ball.
 3. Whoever the ball reaches first has it next, on either team.
 
+Stuck? Wait a moment and a drawn hand shows you what to do, or press **?** to practise without touching your match.
+
 Kick-offs must go backwards, and you can't score straight from a kick-off or a throw-in. Own goals always count, so mind your own net. The match saves itself, so you can close the tab and carry on later.
 
 ## Look around the code
