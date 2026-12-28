@@ -128,6 +128,12 @@ export class Pencil {
     return this.jobs.length > 0;
   }
 
+  // Is it touching the paper and moving right now?
+  get scribbling() {
+    const kind = this.jobs[0]?.kind;
+    return !this.travel && (kind === "draw" || kind === "rub");
+  }
+
   draw(path: string, options: DrawOptions = {}) {
     const { x = 0, z = 0, scale = 1, speed = 7, width = 0.045, dashed = false } = options;
     // Each "M" in a path means "lift the pencil and start somewhere else".

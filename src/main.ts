@@ -2,6 +2,7 @@ import * as THREE from "three";
 import "@fontsource/patrick-hand";
 import { DOODLES, PITCH, letter, letterWidth, playerMark, wordWidth } from "./drawings";
 import { Aim } from "./objects/aim";
+import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
 import { Guide, TEAM_COLORS } from "./objects/guide";
 import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
@@ -10,10 +11,12 @@ import { Pencil } from "./objects/pencil";
 import { Planes } from "./objects/planes";
 import { Ruler } from "./objects/ruler";
 import { Scoreboard } from "./objects/scoreboard";
+import { Sparks } from "./objects/sparks";
 import {
   type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, ORDER, type Player, type Point, type Shot, type Team,
-  kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
+  attackingEnd, kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
 } from "./rules";
+import { Sound } from "./sound";
 import { View, easeInOut } from "./view";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
@@ -37,7 +40,7 @@ const RULER = {
   perUnit: 0.09, // reading along it, for every page unit
   pause: 0.5, // a moment to see what it hit
 };
-const GOAL_SECONDS = 2;
+const GOAL_SECONDS = 3.4;
 
 // --- Renderer: draws the scene onto the page ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -112,6 +115,11 @@ scene.add(desk, notebook.group, page.group, planes.group, guide.group, aim.group
 const fingers: Record<Team, Finger> = { 1: new Finger(TEAM_COLORS[1]), 2: new Finger(TEAM_COLORS[2]) };
 scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model, fingers[1].model, fingers[2].model);
 
+const fans = new Fans(); // the crowd behind the goals
+const sparks = new Sparks(PAGE_Y); // paper thrown after a goal, and the snap of a kick
+scene.add(fans.group, sparks.group);
+const sound = new Sound();
+
 // --- Game state: the facts about the current game ---
 const game = {
   screen: "menu" as "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal" | "won",
@@ -126,7 +134,7 @@ const game = {
   breaking: 1, // the pressure at which the pencil slips this time
   aimed: null as Point | null, // which way the mouse says
   direction: null as Point | null, // which way the pencil will really go, with the trembling
-  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" }) | null,
+  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading"; ticks: number }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
@@ -147,7 +155,7 @@ const menu = document.querySelector<HTMLFormElement>("#menu")!;
 const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-view.cutsOnly = lessMotion.matches;
+view.cutsOnly = fans.still = sparks.still = lessMotion.matches;
 
 function writeWord(word: string, z: number) {
   const scale = 0.075;
@@ -218,6 +226,7 @@ function announceTurn(team: Team, text: string) {
 
 function startPlacing() {
   goTo("placing");
+  sound.setMood("placing");
   guide.show(game.names);
   hud.hidden = false;
   for (const keeper of KEEPERS) addPlayer(keeper);
@@ -250,7 +259,7 @@ function startTurn() {
   if (!team) {
     guide.finishPlacing();
     orderDots.hidden = true;
-    giveBall(kickOff(FIRST_KICK), "Kick off! Point where you want to kick, then press and hold");
+    startMatch("Kick off! Point where you want to kick, then press and hold");
     return;
   }
 
@@ -314,6 +323,20 @@ function updatePlacing() {
   renderer.domElement.style.cursor = nearPage ? (problem ? "not-allowed" : "none") : "";
 }
 
+function startMatch(message: string) {
+  blowWhistle(0.55);
+  giveBall(game.ball, message);
+}
+
+// The referee: a sound, and a little whistle that shakes on screen.
+const whistle = document.querySelector<HTMLDivElement>("#whistle")!;
+function blowWhistle(...blasts: number[]) {
+  sound.whistle(...blasts);
+  whistle.classList.remove("blowing");
+  void whistle.offsetWidth; // makes the browser notice, so the animation starts again
+  whistle.classList.add("blowing");
+}
+
 // --- Playing: whoever has the ball flicks their pencil ---
 function giveBall(ball: Ball, message: string) {
   const { team } = ball;
@@ -323,6 +346,9 @@ function giveBall(ball: Ball, message: string) {
   game.pressing = false;
   game.pressure = 0;
   goTo("aiming");
+  sound.setMood("playing");
+  sparks.clearPaper();
+  fans.watch(attackingEnd(team));
 
   announceTurn(team, `${game.names[team]}'s turn`);
   hint.textContent = message;
@@ -352,6 +378,7 @@ function updateAiming(dt: number) {
   const d = game.aimed && tremble(game.aimed, strain);
   game.direction = d && !leavesPitchAtOnce(game.ball, d) ? d : game.aimed;
   aim.point(game.direction);
+  feelTension(strain);
 
   // The pencil stands almost upright, with its top tipped away from where the point will go.
   const pencil = teamPencils[team];
@@ -363,6 +390,14 @@ function updateAiming(dt: number) {
   renderer.domElement.style.cursor = game.aimed ? "crosshair" : "not-allowed";
 
   if (game.direction && game.pressure >= game.breaking) flick(game.direction);
+}
+
+// Everyone holds their breath: the crowd rises, the music sinks and the edges go dark.
+const tension = document.querySelector<HTMLDivElement>("#tension")!;
+function feelTension(strain: number) {
+  sound.tension(strain);
+  fans.tension = strain;
+  tension.style.opacity = String(strain ** 2);
 }
 
 // Your hand trembles more as you press harder. There is no hidden luck: the kick goes
@@ -384,7 +419,7 @@ function flick(direction: Point) {
   const start = { x, z };
   const shot = shoot(game.ball, direction, game.players);
   const length = Math.hypot(shot.end.x - x, shot.end.z - z);
-  game.shot = { ...shot, start, direction, length, step: "mark" };
+  game.shot = { ...shot, start, direction, length, step: "mark", ticks: 0 };
   goTo("shooting");
   hint.textContent = "";
   game.pressing = false;
@@ -392,6 +427,9 @@ function flick(direction: Point) {
   renderer.domElement.style.cursor = "";
   teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots, view.onScreen(1, 0, 0));
   fingers[team].letGo();
+  feelTension(0);
+  sound.kick();
+  sparks.snap(start, team);
 }
 
 // First the mark, then the ruler, then read along the ruler to see where the ball went.
@@ -408,10 +446,13 @@ function updateShooting() {
     shot.step = "reading";
     game.time = 0;
     ruler.lay(start, direction, length);
+    sound.ruler();
+    if (shot.result.kind === "goal" || length > 4) sound.gasp();
   }
   if (shot.step === "reading") {
     const arrives = RULER.settle + RULER.perUnit * length;
     const read = length * progress([RULER.settle, arrives]);
+    if (Math.floor(read * 2) > shot.ticks) sound.tick((shot.ticks = Math.floor(read * 2)) / 2);
     aim.travel({ x: start.x + direction.x * read, z: start.z + direction.z * read });
     if (game.time > arrives + RULER.pause) {
       ruler.lift();
@@ -422,6 +463,7 @@ function updateShooting() {
 
 function finishShot({ result }: Shot) {
   if (result.kind === "ball") {
+    react(result.ball);
     giveBall(result.ball, describe(result.ball));
     return;
   }
@@ -433,9 +475,28 @@ function finishShot({ result }: Shot) {
   goalText.hidden = false;
   game.ball = kickOff(otherTeam(scorer));
   goTo("goal");
+  sound.setMood("goal");
+  sound.cheer();
+  blowWhistle(0.9);
+  fans.watch(attackingEnd(scorer));
+  fans.celebrate(scorer, GOAL_SECONDS + 0.5);
+  sparks.throwPaper(attackingEnd(scorer), scorer);
   view.wholePitch();
   hud.classList.remove("kicking");
   scoreText.hidden = true; // the note inside the cover is in view again
+}
+
+// What the referee and the crowd make of it.
+function react({ team, restart }: Ball) {
+  if (restart) {
+    blowWhistle(0.22);
+    if (restart === "corner") sound.applaud();
+    else sound.groan();
+  } else if (team === game.ball.team) {
+    sound.applaud();
+  } else {
+    sound.groan();
+  }
 }
 
 // What just happened, in a few words.
@@ -477,6 +538,11 @@ const result = document.querySelector<HTMLDivElement>("#result")!;
 
 function showWinner(winner: Team) {
   goTo("won");
+  sound.setMood("won");
+  sound.cheer();
+  blowWhistle(0.3, 0.3, 1);
+  fans.celebrate(winner, 8);
+  sparks.throwPaper(attackingEnd(winner), winner);
   announceTurn(winner, "Full time");
   for (const team of [1, 2] as Team[]) teamPencils[team].rest();
   const title = result.querySelector("h2")!;
@@ -492,9 +558,23 @@ document.querySelector("#rematch")!.addEventListener("click", () => {
   result.hidden = true;
   game.score = { 1: 0, 2: 0 };
   showScore();
-  giveBall(game.ball, "Kick off!");
+  startMatch("Kick off!");
 });
 document.querySelector("#new-game")!.addEventListener("click", () => location.reload());
+
+// --- Sound: it can only start once somebody clicks or types ---
+for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => sound.wake());
+const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
+function showSound() {
+  soundButton.classList.toggle("off", sound.muted);
+  soundButton.setAttribute("aria-pressed", String(!sound.muted));
+}
+soundButton.addEventListener("click", () => {
+  sound.toggle();
+  showSound();
+  soundButton.blur();
+});
+showSound();
 
 // --- What happens on each screen, every frame ---
 function updateMenu() {
@@ -521,6 +601,9 @@ function update(dt: number) {
   aim.update(dt);
   ruler.update(dt);
   planes.update(dt);
+  fans.update(dt);
+  sparks.update(dt);
+  sound.update(pencil.scribbling || teamPencils[1].scribbling || teamPencils[2].scribbling);
   if (game.screen === "menu") updateMenu();
   else if (game.screen === "opening") updateOpening();
   else if (game.screen === "placing") updatePlacing();

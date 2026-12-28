@@ -100,8 +100,40 @@
         position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none;
         font-size: min(15vw, 26vh); line-height: 1; rotate: -6deg;
         -webkit-text-stroke: 0.05em #fffdf5; paint-order: stroke fill;
-        animation: pop 350ms var(--ease-out);
+        grid-auto-flow: column;
       }
+      #goal[hidden] { display: none; }
+      #goal span { animation: jump 620ms var(--ease-out) backwards, bob 520ms ease-in-out 700ms infinite alternate; }
+      #goal span:nth-child(2) { animation-delay: 60ms, 780ms; }
+      #goal span:nth-child(3) { animation-delay: 120ms, 860ms; }
+      #goal span:nth-child(4) { animation-delay: 180ms, 940ms; }
+      #goal span:nth-child(5) { animation-delay: 240ms, 1020ms; }
+      @keyframes jump {
+        0% { opacity: 0; transform: translateY(60%) scale(0.7) rotate(-14deg); }
+        45% { opacity: 1; transform: translateY(-16%) scale(1.08) rotate(5deg); }
+        100% { transform: none; }
+      }
+      @keyframes bob { to { transform: translateY(-5%); } }
+
+      #tension {
+        position: fixed; inset: 0; pointer-events: none; opacity: 0;
+        background: radial-gradient(ellipse at center, transparent 45%, rgb(18 26 24 / 0.6) 105%);
+      }
+      #whistle { position: fixed; right: 26px; bottom: 74px; pointer-events: none; opacity: 0; }
+      #whistle.blowing { animation: whistle 1100ms var(--ease-out); }
+      @keyframes whistle {
+        0% { opacity: 0; transform: scale(0.8) rotate(12deg); }
+        12%, 75% { opacity: 1; }
+        12%, 28%, 44%, 60% { transform: rotate(-7deg); }
+        20%, 36%, 52%, 68% { transform: rotate(5deg); }
+        100% { opacity: 0; transform: none; }
+      }
+      #sound {
+        position: fixed; right: 16px; bottom: 16px; display: grid; padding: 9px; cursor: pointer;
+        border: 0; border-radius: 50%; background: #3a383f; color: #fbf5e6;
+      }
+      #sound .cross, #sound.off .on { display: none; }
+      #sound.off .cross { display: inline; }
       #goal.team1 { color: #2f66c4; }
       #goal.team2 { color: #d2402f; }
       #order { display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
@@ -120,7 +152,8 @@
       }
       #hint:empty { display: none; }
       @media (prefers-reduced-motion: reduce) {
-        #menu > :not(h1), #hud, #turn span, #score, #goal, #result { animation: none; }
+        #menu > :not(h1), #hud, #turn span, #score, #goal span, #result { animation: none; }
+        #whistle.blowing { animation: arrive 1100ms reverse; }
       }
     </style>
   </head>
@@ -145,7 +178,22 @@
       <button id="rematch">Rematch</button>
       <button id="new-game">New game</button>
     </div>
-    <div id="goal" hidden>GOAL!</div>
+    <div id="goal" hidden><span>G</span><span>O</span><span>A</span><span>L</span><span>!</span></div>
+    <div id="tension" aria-hidden="true"></div>
+    <div id="whistle" aria-hidden="true">
+      <svg viewBox="0 0 120 90" width="120" height="90">
+        <g fill="none" stroke="#fbf5e6" stroke-width="5" stroke-linecap="round"><path d="M22 22 L10 12 M34 14 L30 2 M14 36 L2 34" /></g>
+        <path d="M30 30 H104 V50 H82 A25 25 0 1 1 38 46 L30 46 Z" fill="#ffd84d" stroke="#3a383f" stroke-width="5" stroke-linejoin="round" />
+        <circle cx="60" cy="60" r="9" fill="#3a383f" />
+      </svg>
+    </div>
+    <button id="sound" aria-label="Sound" title="Sound on or off">
+      <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12 H10 L17 6 V26 L10 20 H5 Z" fill="currentColor" />
+        <path class="on" d="M21 12 Q24 16 21 20 M25 8 Q31 16 25 24" />
+        <path class="cross" d="M22 12 L29 20 M29 12 L22 20" />
+      </svg>
+    </button>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
