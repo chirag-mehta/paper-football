@@ -1,18 +1,38 @@
 # Paper Football
 
-A turn-based 3D browser game. Secretly place your players, then flick the ball with a pencil.
-
-Built with Three.js, TypeScript and Vite.
+The football game you played in the back of a school notebook, in 3D. Two players, one mouse, first to 5 goals.
 
 ## Run it
 
+You need [Node.js](https://nodejs.org) 22.12 or newer and a desktop browser.
+
 ```bash
+git clone https://github.com/chirag-mehta/paper-football.git
+cd paper-football
 npm install
 npm run dev
 ```
 
-The game starts in `src/main.ts`.
+Then open the address it prints.
 
-## The sound
+## How to play
 
-The crowd and the whistle are real recordings, cut up by `tools/crowd.sh`. The commentator's lines are in `tools/commentary.json`, spoken by `tools/speak.py` and put together by `tools/commentary.py`. Where it all comes from: [CREDITS.md](public/sounds/CREDITS.md).
+1. Take turns placing five players each, or let the game place them for you.
+2. When you have the ball, grab the top of your pencil and drag. The ball shoots out the **opposite** way to the lean.
+3. Whoever the ball reaches first has it next, on either team.
+
+Kick-offs must go backwards, and you can't score straight from a kick-off or a throw-in. The match saves itself, so you can close the tab and carry on later.
+
+## Look around the code
+
+Built with Three.js, TypeScript and Vite, without a game engine.
+
+| Where | What |
+| --- | --- |
+| `src/main.ts` | The game, turn by turn |
+| `src/rules.ts` | The rules, with no drawing in them |
+| `src/objects/` | Everything on the desk: paper, pencils, ball, crowd |
+| `src/sound.ts` | The sounds, and when they play |
+| `tools/` | How the crowd and the commentary were made |
+
+The crowd is real and the commentator is not: see the [sound credits](public/sounds/CREDITS.md).
