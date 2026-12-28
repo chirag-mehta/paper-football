@@ -173,10 +173,3 @@ export function openGoal(ball: Ball, players: Player[]): number {
   }
   return widest;
 }
-
-// Is this kick heading for the goal, or just past a post? Somebody may still be in the way.
-export function onTarget(ball: Ball, direction: Point): boolean {
-  if (ball.restart === "kick-off" || ball.restart === "throw-in") return false;
-  const reach = (attackingEnd(ball.team) - ball.z) / direction.z;
-  return reach > 0 && Math.abs(ball.x + direction.x * reach) < GOAL_WIDTH / 2 + 0.45;
-}

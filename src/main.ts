@@ -5,6 +5,7 @@ import type { Moment } from "./commentary";
 import { GOALS, PITCH, playerMark } from "./drawings";
 import { Balance, FLICK, STUBBORN, onlyLean } from "./flick";
 import { Intro } from "./intro";
+import { type Meaning, meaningOf, opensUp } from "./meaning";
 import { lineUp } from "./lineup";
 import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
@@ -18,7 +19,7 @@ import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
 import {
   type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, MIN_DISTANCE, ORDER, type Player, type Point, type Shot, type Team,
-  attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot, onTarget, openGoal,
+  attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot, openGoal,
 } from "./rules";
 import { Practice } from "./practice";
 import { Mind, Rival } from "./rival";
@@ -169,7 +170,7 @@ const game = {
   creaked: 0, // how far the pencil had leaned when it last creaked, in degrees
   freeze: 0, // seconds left of time standing still
   waveAt: Infinity, // when to start a Mexican wave, on this turn
-  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "flying" | "arrived"; rolled: number; onTarget: boolean }) | null,
+  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "flying" | "arrived"; rolled: number; meaning: Meaning; opensUp: number }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
@@ -686,7 +687,8 @@ function flick(direction: Point) {
   game.shot = {
     ...shot, start, direction, length, step: "mark",
     rolled: flies ? 0 : Math.min(FLICK.mark + BALL_RADIUS, length),
-    onTarget: onTarget(game.ball, direction),
+    meaning: meaningOf(game.ball, direction, game.players),
+    opensUp: opensUp(game.ball, direction, shot, game.players),
   };
   goTo("shooting");
   saveShot(shot);
@@ -703,7 +705,7 @@ function flick(direction: Point) {
   setPieces.release();
   sound.heart = 0;
   view.push = 0;
-  const { onTarget: shooting } = game.shot;
+  const shooting = game.shot.meaning === "shot";
   if (shooting) sound.say("shot");
   sparks.puff(start, direction, shooting ? 1 : 0.4);
   view.jolt(direction, shooting ? 0.34 : 0.16);
@@ -775,7 +777,7 @@ function updateShooting(dt: number) {
     game.time = 0;
     ruler.lay(start, direction, length);
     sound.ruler();
-    if (shot.onTarget) sound.gasp(); // whether or not it goes in
+    if (shot.meaning === "shot") sound.gasp(); // whether or not it goes in
   }
   if (shot.step === "reading" && game.time > RULER.settle) {
     const left = length - shot.rolled;
@@ -787,8 +789,14 @@ function updateShooting(dt: number) {
     // near misses all start the same way, so you only find out at the very end.
     const at = { x: start.x + direction.x * shot.rolled, z: start.z + direction.z * shot.rolled };
     const toGoal = Math.abs(attackingEnd(game.ball.team) - at.z);
-    const suspense = shot.onTarget ? THREE.MathUtils.clamp(1 - (toGoal - 0.5) / (CHANCE.slowFrom - 0.5), 0, 1) : 0;
-    if (shot.onTarget) {
+    // It looked like a pass, but now nobody is left between the ball and the goal.
+    if (shot.meaning !== "shot" && shot.rolled >= shot.opensUp) {
+      shot.meaning = "shot";
+      sound.gasp();
+    }
+    const shooting = shot.meaning === "shot";
+    const suspense = shooting ? THREE.MathUtils.clamp(1 - (toGoal - 0.5) / (CHANCE.slowFrom - 0.5), 0, 1) : 0;
+    if (shooting) {
       if (isComputer(game.ball.team)) view.watch({ ...game.ball, ...at }, true); // stay in our own seat, and see it coming
       else view.chase(at, direction);
       feelTension(0.25 + suspense * 0.6);
@@ -804,7 +812,7 @@ function updateShooting(dt: number) {
       arrive(shot);
     }
   }
-  const shotMissed = shot.onTarget && shot.result.kind === "ball";
+  const shotMissed = shot.meaning === "shot" && shot.result.kind === "ball";
   if (shot.step === "arrived" && game.time > (shotMissed ? CHANCE.verdict : shot.result.kind === "goal" ? 0.3 : RULER.pause)) {
     ruler.lift();
     finishShot(shot);
@@ -813,7 +821,7 @@ function updateShooting(dt: number) {
 
 // What the ball does when it gets there.
 function arrive({ result, end }: Shot) {
-  const { direction, onTarget } = game.shot!;
+  const { direction, meaning } = game.shot!;
   football.stop();
   sound.heart = 0;
   feelTension(0);
@@ -828,7 +836,7 @@ function arrive({ result, end }: Shot) {
     return;
   }
   const { player, team, restart } = result.ball;
-  if (onTarget) {
+  if (meaning === "shot") {
     // So close to a goal, and then not. Say which way it went.
     const saved = player?.keeper && !restart;
     shout(saved ? "Saved!" : restart ? "So close!" : team === game.ball.team ? "Still alive!" : "Blocked!", saved ? team : game.ball.team);
@@ -877,7 +885,7 @@ function shout(words: string, team: Team) {
 function finishShot({ result }: Shot) {
   if (result.kind === "ball") {
     const message = describe(result.ball);
-    react(result.ball, game.shot!.onTarget);
+    react(result.ball, game.shot!.meaning === "shot");
     giveBall(result.ball, game.passes >= OLE ? `Olé! ${game.passes} passes in a row` : message);
     return;
   }
