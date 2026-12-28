@@ -1,13 +1,18 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
 import { DOODLES, PITCH, letter, letterWidth, playerMark, wordWidth } from "./drawings";
+import { Aim } from "./objects/aim";
 import { Guide, TEAM_COLORS } from "./objects/guide";
 import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
 import { Planes } from "./objects/planes";
 import { Scoreboard } from "./objects/scoreboard";
-import { KEEPERS, ORDER, type Player, type Team, whyNot } from "./rules";
+import {
+  type Ball, FIRST_KICK, KEEPERS, ORDER, PLAYER_RADIUS, type Player, type Point, type Shot, type Team,
+  kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
+} from "./rules";
+import { View, easeInOut } from "./view";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
 const TITLE_SPEED = 17; // page units per second
@@ -17,6 +22,13 @@ const OPENING = {
   pencil: 1.2, // when the pencil comes in to draw the pitch
 };
 const PITCH_DRAWING_SPEED = 34;
+const FLICK = {
+  minimumPull: 0.3, // page units. Pull less than this and nothing happens.
+  quickest: 0.2, // how long the shortest line takes
+  perUnit: 0.05, // extra time for every page unit the line travels
+  pause: 0.45, // a moment to see what it hit
+};
+const GOAL_SECONDS = 2;
 
 // --- Renderer: draws the scene onto the page ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -61,9 +73,11 @@ page.group.position.y = PAGE_Y;
 const planes = new Planes();
 const guide = new Guide(sharpness); // shows which goal is whose, and where players can go
 guide.group.position.y = PAGE_Y;
+const aim = new Aim(); // shows who has the ball and where they are aiming
+aim.group.position.y = PAGE_Y + 0.02;
 
 const scoreboard = new Scoreboard(sharpness);
-notebook.stickInside(scoreboard.mesh, 2.1, -2.8);
+notebook.stickInside(scoreboard.mesh, 2.1, 0);
 
 // The yellow pencil draws the title and the pitch. Then each player has their own.
 const pencil = new Pencil(
@@ -71,29 +85,34 @@ const pencil = new Pencil(
   { body: "#ffb81c", lead: "#35343a", ink: "52,50,58", restZ: -1.5 },
 );
 pencil.aim(-1, -5);
+const TEAM_INK: Record<Team, string> = { 1: "38,88,176", 2: "200,48,38" };
 const teamPencils: Record<Team, Pencil> = {
   1: new Pencil(
     { ink: page.ink, y: PAGE_Y + 0.01 },
-    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: "38,88,176", restZ: 0.9, hand: true },
+    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: TEAM_INK[1], restZ: 0.9, hand: true },
   ),
   2: new Pencil(
     { ink: page.ink, y: PAGE_Y + 0.01 },
-    { body: TEAM_COLORS[2], lead: TEAM_COLORS[2], ink: "200,48,38", restZ: -4.2, hand: true },
+    { body: TEAM_COLORS[2], lead: TEAM_COLORS[2], ink: TEAM_INK[2], restZ: -4.2, hand: true },
   ),
 };
 
-scene.add(desk, notebook.group, page.group, planes.group, guide.group);
+scene.add(desk, notebook.group, page.group, planes.group, guide.group, aim.group);
 scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model);
 
 // --- Game state: the facts about the current game ---
 const game = {
-  screen: "menu" as "menu" | "opening" | "placing" | "ready",
+  screen: "menu" as "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal",
   time: 0, // seconds since this screen began
   names: { 1: "", 2: "" } as Record<Team, string>,
   score: { 1: 0, 2: 0 } as Record<Team, number>,
   players: [] as Player[],
   turn: 0, // how far through ORDER we are
-  pointer: null as { x: number; z: number } | null, // where the mouse is on the page
+  ball: kickOff(FIRST_KICK), // who has possession, and where
+  pullFrom: null as THREE.Vector2 | null, // where on the screen the finger went down
+  direction: null as Point | null, // which way the flick will go
+  shot: null as (Shot & { start: Point; direction: Point; length: number; drawn: number }) | null,
+  mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
 function goTo(screen: typeof game.screen) {
@@ -105,35 +124,15 @@ function goTo(screen: typeof game.screen) {
 function progress([start, end]: number[]) {
   return THREE.MathUtils.clamp((game.time - start) / (end - start), 0, 1);
 }
-const easeInOut = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
-const mix = THREE.MathUtils.lerp;
 
-// --- Camera: where we look from ---
-// angle: 0 is level with the desk, 90 is straight above it.
-// width and height: how much of the desk must fit on screen.
-type View = { angle: number; width: number; height: number; lookZ: number };
-const VIEWS = {
-  menu: { angle: 89.9, width: 9.6, height: 13, lookZ: 0 },
-  play: { angle: 62, width: 12.5, height: 13.6, lookZ: -0.45 },
-};
-const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-
-function moveCamera(from: View, to: View, t: number) {
-  const halfView = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const distanceFor = (view: View) =>
-    Math.max(view.height, view.width / camera.aspect) / 2 / halfView;
-  const angle = THREE.MathUtils.degToRad(mix(from.angle, to.angle, t));
-  const distance = mix(distanceFor(from), distanceFor(to), t);
-  const lookZ = mix(from.lookZ, to.lookZ, t);
-  camera.position.set(0, Math.sin(angle) * distance, lookZ + Math.cos(angle) * distance);
-  camera.lookAt(0, 0, lookZ);
-}
+const view = new View(); // the camera
 
 // --- Menu ---
 const menu = document.querySelector<HTMLFormElement>("#menu")!;
 const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+view.cutsOnly = lessMotion.matches;
 
 function writeWord(word: string, z: number) {
   const scale = 0.075;
@@ -170,7 +169,7 @@ menu.addEventListener("submit", (event) => {
 function startOpening() {
   goTo("opening");
   planes.launching = false;
-  scoreboard.show(game.names, game.score);
+  showScore();
 
   pencil.stop();
   pencil.hover();
@@ -192,6 +191,15 @@ const hud = document.querySelector<HTMLDivElement>("#hud")!;
 const turnText = document.querySelector<HTMLDivElement>("#turn")!;
 const orderDots = document.querySelector<HTMLOListElement>("#order")!;
 const hint = document.querySelector<HTMLDivElement>("#hint")!;
+const scoreText = document.querySelector<HTMLDivElement>("#score")!; // the note is out of sight while kicking
+const goalText = document.querySelector<HTMLDivElement>("#goal")!;
+
+function announceTurn(team: Team, text: string) {
+  const label = document.createElement("span"); // a new element, so its pop animation replays
+  label.className = `team${team}`;
+  label.textContent = text;
+  turnText.replaceChildren(label);
+}
 
 function startPlacing() {
   goTo("placing");
@@ -210,6 +218,8 @@ function addPlayer(player: Player) {
 
 function startTurn() {
   const team = ORDER[game.turn];
+  guide.preview(null);
+  hint.textContent = "";
   for (const t of [1, 2] as Team[]) {
     if (t !== team) teamPencils[t].rest();
   }
@@ -223,55 +233,65 @@ function startTurn() {
   );
 
   if (!team) {
-    goTo("ready");
     guide.finishPlacing();
-    renderer.domElement.style.cursor = "";
-    turnText.textContent = "Both teams are ready";
-    turnText.className = "";
-    hint.textContent = "";
+    orderDots.hidden = true;
+    giveBall(kickOff(FIRST_KICK), "Kick off! Pull back anywhere and let go to flick");
     return;
   }
 
   const again = ORDER[game.turn - 1] === team;
-  turnText.textContent = `${game.names[team]}, place ${again ? "another" : "a"} player`;
-  turnText.className = `team${team}`;
-  const start = game.pointer ?? { x: 3.6, z: team === 1 ? 2.5 : -2.5 };
-  teamPencils[team].aim(start.x, start.z);
+  announceTurn(team, `${game.names[team]}, place ${again ? "another" : "a"} player`);
+  teamPencils[team].aim(3.6, team === 1 ? 2.5 : -2.5);
 }
 
 // Turn a position on the screen into a position on the page, by shooting a
 // straight line from the camera through the mouse and seeing where it lands.
 const raycaster = new THREE.Raycaster();
 const pagePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -PAGE_Y);
-function toPage(event: PointerEvent) {
-  const mouse = new THREE.Vector2(
+function onPage(spot: THREE.Vector2 | null) {
+  if (!spot) return null;
+  raycaster.setFromCamera(spot, view.camera);
+  return raycaster.ray.intersectPlane(pagePlane, new THREE.Vector3());
+}
+
+function trackMouse(event: PointerEvent) {
+  game.mouse = new THREE.Vector2(
     (event.clientX / window.innerWidth) * 2 - 1,
     1 - (event.clientY / window.innerHeight) * 2,
   );
-  raycaster.setFromCamera(mouse, camera);
-  const hit = raycaster.ray.intersectPlane(pagePlane, new THREE.Vector3());
-  return hit && { x: hit.x, z: hit.z };
 }
-
-window.addEventListener("pointermove", (event) => {
-  game.pointer = toPage(event);
-});
+window.addEventListener("pointermove", trackMouse);
 
 renderer.domElement.addEventListener("pointerup", (event) => {
-  if (game.screen !== "placing" || event.button !== 0) return;
-  game.pointer = toPage(event);
-  if (!game.pointer) return;
-  const { x, z } = game.pointer;
-  if (whyNot(x, z, game.players)) return;
-  addPlayer({ team: ORDER[game.turn], x, z, keeper: false });
-  game.turn++;
-  startTurn();
+  trackMouse(event);
+  if (event.button === 0 && game.screen === "placing") placePlayer();
+});
+renderer.domElement.addEventListener("pointerdown", (event) => {
+  trackMouse(event);
+  if (event.button === 0 && game.screen === "aiming" && view.ready) game.pullFrom = game.mouse;
+});
+// Listen on the whole window, so letting go anywhere counts.
+window.addEventListener("pointerup", () => {
+  if (game.screen === "aiming" && game.direction) flick(game.direction);
+  game.pullFrom = null;
+});
+window.addEventListener("pointercancel", () => {
+  game.pullFrom = null;
+  game.direction = null;
 });
 
+function placePlayer() {
+  const spot = onPage(game.mouse);
+  if (!spot || whyNot(spot.x, spot.z, game.players)) return;
+  addPlayer({ team: ORDER[game.turn], x: spot.x, z: spot.z, keeper: false });
+  game.turn++;
+  startTurn();
+}
+
 function updatePlacing() {
-  moveCamera(VIEWS.play, VIEWS.play, 1);
-  if (!game.pointer) return;
-  const { x, z } = game.pointer;
+  const spot = onPage(game.mouse);
+  if (!spot) return;
+  const { x, z } = spot;
   const team = ORDER[game.turn];
   const problem = whyNot(x, z, game.players);
   const nearPage = Math.abs(x) < 4.25 && Math.abs(z) < 6;
@@ -282,14 +302,134 @@ function updatePlacing() {
   renderer.domElement.style.cursor = nearPage ? (problem ? "not-allowed" : "none") : "";
 }
 
+// --- Playing: whoever has the ball flicks their pencil ---
+function giveBall(ball: Ball, message: string) {
+  const { team } = ball;
+  game.ball = ball;
+  game.direction = null;
+  game.pullFrom = null;
+  goTo("aiming");
+
+  announceTurn(team, `${game.names[team]}'s turn`);
+  hint.textContent = message;
+  scoreText.hidden = false;
+  aim.possession(ball, team);
+  teamPencils[otherTeam(team)].rest();
+  view.kick(ball);
+}
+
+function updateAiming() {
+  const { team, x, z } = game.ball;
+  game.direction = null;
+
+  // Like a pool cue: pull back, and the line goes the opposite way.
+  // You can pull from anywhere. We pretend the finger started on the ball.
+  if (game.pullFrom && game.mouse) {
+    const ball = new THREE.Vector3(x, PAGE_Y, z).project(view.camera);
+    const finger = onPage(new THREE.Vector2(ball.x, ball.y).add(game.mouse).sub(game.pullFrom));
+    if (finger) {
+      const pull = { x: x - finger.x, z: z - finger.z };
+      const length = Math.hypot(pull.x, pull.z);
+      const direction = { x: pull.x / length, z: pull.z / length };
+      if (length > FLICK.minimumPull && !leavesPitchAtOnce(game.ball, direction)) game.direction = direction;
+    }
+  }
+
+  const d = game.direction;
+  // The finger holds the top of the pencil, so the top tips towards the pull.
+  const lean = d ? new THREE.Vector3(-d.x, 0.8, -d.z) : view.onScreen(0.55, 0.75, 0.55); // out of the way
+  teamPencils[team].hold(x, z, lean);
+  aim.point(d);
+  renderer.domElement.style.cursor = game.pullFrom ? "grabbing" : "grab";
+}
+
+function flick(direction: Point) {
+  const { x, z } = game.ball;
+  const start = { x: x + direction.x * PLAYER_RADIUS, z: z + direction.z * PLAYER_RADIUS };
+  const shot = shoot(game.ball, direction, game.players);
+  const length = Math.hypot(shot.end.x - start.x, shot.end.z - start.z);
+  game.shot = { ...shot, start, direction, length, drawn: 0 };
+  goTo("shooting");
+  hint.textContent = "";
+  if (!view.canSee(shot.end)) view.wholePitch(); // always see where the line goes
+  aim.hide();
+  renderer.domElement.style.cursor = "";
+
+  // The tip slips forward from under the finger.
+  const lean = new THREE.Vector3(-direction.x * 1.8, 0.7, -direction.z * 1.8);
+  teamPencils[game.ball.team].hold(start.x + direction.x * 0.35, start.z + direction.z * 0.35, lean);
+}
+
+function updateShooting() {
+  const shot = game.shot!;
+  if (!view.ready) game.time = 0; // wait for the cut
+  const seconds = FLICK.quickest + FLICK.perUnit * shot.length;
+  const t = lessMotion.matches ? 1 : progress([0, seconds]);
+  const reached = shot.length * (1 - (1 - t) ** 2); // quick off the tip, then slowing down
+  for (; shot.drawn < reached; shot.drawn += 0.004) {
+    const x = shot.start.x + shot.direction.x * shot.drawn;
+    const z = shot.start.z + shot.direction.z * shot.drawn;
+    page.shots.mark(x, z, 0.085, TEAM_INK[game.ball.team]);
+  }
+  if (game.time > seconds + FLICK.pause) finishShot(shot);
+}
+
+function finishShot({ result }: Shot) {
+  if (result.kind === "ball") {
+    giveBall(result.ball, describe(result.ball));
+    return;
+  }
+  const { scorer } = result;
+  game.score[scorer]++;
+  showScore();
+  announceTurn(scorer, `${game.names[scorer]} scores!`);
+  goalText.className = `team${scorer}`;
+  goalText.hidden = false;
+  game.ball = kickOff(otherTeam(scorer));
+  goTo("goal");
+  view.wholePitch();
+  scoreText.hidden = true; // the note inside the cover is in view again
+}
+
+// What just happened, in a few words.
+function describe({ team, restart }: Ball) {
+  if (restart === "throw-in") return "Throw-in. You can't score straight from it";
+  if (restart === "corner") return "Corner!";
+  if (restart === "goal kick") return "Goal kick";
+  return team === game.ball.team ? "Nice pass!" : `${game.names[team]} wins the ball!`;
+}
+
+function showScore() {
+  scoreboard.show(game.names, game.score);
+  const line = (team: Team) => {
+    const row = document.createElement("div");
+    row.className = `team${team}`;
+    const name = document.createElement("span");
+    name.textContent = game.names[team];
+    const goals = document.createElement("b");
+    goals.textContent = String(game.score[team]);
+    row.append(name, goals);
+    return row;
+  };
+  scoreText.replaceChildren(line(1), line(2));
+}
+
+function updateGoal() {
+  page.shots.material.opacity = 1 - progress([GOAL_SECONDS - 0.5, GOAL_SECONDS]);
+  if (game.time < GOAL_SECONDS) return;
+  page.shots.clear(); // a clean page for the next kick-off
+  page.shots.material.opacity = 1;
+  goalText.hidden = true;
+  giveBall(game.ball, "Kick off!");
+}
+
 // --- What happens on each screen, every frame ---
 function updateMenu() {
-  moveCamera(VIEWS.menu, VIEWS.menu, 1);
   if (!pencil.busy && !lessMotion.matches) doodle();
 }
 
 function updateOpening() {
-  moveCamera(VIEWS.menu, VIEWS.play, easeInOut(progress(OPENING.camera)));
+  view.opened = easeInOut(progress(OPENING.camera));
   const opened = easeInOut(progress(OPENING.cover));
   notebook.open(opened);
   page.curl(opened);
@@ -303,22 +443,26 @@ function update(dt: number) {
   teamPencils[1].update(dt);
   teamPencils[2].update(dt);
   guide.update(dt);
+  aim.update(dt);
   planes.update(dt);
   if (game.screen === "menu") updateMenu();
   else if (game.screen === "opening") updateOpening();
   else if (game.screen === "placing") updatePlacing();
-  else moveCamera(VIEWS.play, VIEWS.play, 1);
+  else if (game.screen === "aiming") updateAiming();
+  else if (game.screen === "shooting") updateShooting();
+  else updateGoal();
+
+  view.update(dt);
+  scoreboard.fade(Boolean(scoreText.hidden), dt);
+  renderer.domElement.style.opacity = String(view.visible);
 }
 
 // --- Keep the picture matched to the window ---
 function resize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   // The form is sized in page units too, so it always lines up with the label.
-  const { width, height } = VIEWS.menu;
-  const unit = Math.min(window.innerHeight / height, window.innerWidth / width);
+  const unit = view.resize(window.innerWidth, window.innerHeight);
   document.documentElement.style.setProperty("--unit", `${unit * 1.026}px`);
 }
 window.addEventListener("resize", resize);
@@ -341,5 +485,5 @@ renderer.setAnimationLoop(() => {
   lastTime = now;
 
   update(dt);
-  renderer.render(scene, camera);
+  renderer.render(scene, view.camera);
 });

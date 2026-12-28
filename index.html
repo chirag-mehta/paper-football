@@ -10,8 +10,8 @@
         --pencil: #3a383f;
         --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       }
-      body { margin: 0; overflow: hidden; background: #2c4f49; }
-      canvas { display: block; }
+      body { margin: 0; overflow: hidden; background: #496b5e; }
+      canvas { display: block; touch-action: none; }
       [hidden] { display: none !important; }
       body, input, button { font-family: "Patrick Hand", ui-rounded, sans-serif; color: var(--pencil); }
 
@@ -58,29 +58,52 @@
 
       #hud {
         position: fixed; inset: 14px 0 auto; pointer-events: none;
-        display: grid; justify-items: center; gap: 4px;
+        display: grid; justify-items: center; gap: 8px;
         color: #fbf5e6; animation: arrive 400ms var(--ease-out);
       }
-      #turn { font-size: 28px; line-height: 1.1; }
-      #turn.team1 { color: #a9c8ff; }
-      #turn.team2 { color: #ffb3a8; }
+      #turn span {
+        display: block; padding: 2px 22px 5px; border-radius: 12px;
+        font-size: 30px; line-height: 1.15; color: #fff; white-space: nowrap;
+        animation: pop 350ms var(--ease-out);
+      }
+      #turn .team1 { background: #2f66c4; }
+      #turn .team2 { background: #d2402f; }
+      @keyframes pop { from { opacity: 0; transform: scale(0.9); } }
+      #score {
+        position: fixed; left: 20px; top: 16px; min-width: 130px; padding: 6px 14px 8px;
+        background: #fbf5e6; font-size: 23px; line-height: 1.25; rotate: -2deg; pointer-events: none;
+        box-shadow: 2px 4px 8px rgb(0 0 0 / 0.2); animation: pop 350ms var(--ease-out);
+      }
+      #score[hidden] { display: none; }
+      #score div { display: flex; justify-content: space-between; gap: 18px; }
+      #score .team1 { color: #2f66c4; }
+      #score .team2 { color: #d2402f; }
+      #score b { font-weight: 400; }
+      #goal {
+        position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none;
+        font-size: min(15vw, 26vh); line-height: 1; rotate: -6deg;
+        -webkit-text-stroke: 0.05em #fffdf5; paint-order: stroke fill;
+        animation: pop 350ms var(--ease-out);
+      }
+      #goal.team1 { color: #2f66c4; }
+      #goal.team2 { color: #d2402f; }
       #order { display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
       #order li {
         width: 12px; height: 12px; box-sizing: border-box;
         border: 2px solid var(--team); border-radius: 50%;
       }
+      #order[hidden] { display: none; }
       #order .team1 { --team: #7fabf5; }
       #order .team2 { --team: #f58a7c; border-radius: 3px; }
       #order .done { background: var(--team); }
       #order .now { background: #fff; box-shadow: 0 0 0 3px var(--team); }
       #hint {
-        position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-        padding: 4px 16px 6px; border-radius: 8px; font-size: 22px;
+        padding: 1px 14px 3px; border-radius: 8px; font-size: 19px;
         background: #3a383f; color: #fbf5e6; white-space: nowrap;
       }
       #hint:empty { display: none; }
       @media (prefers-reduced-motion: reduce) {
-        #menu > :not(h1), #hud { animation: none; }
+        #menu > :not(h1), #hud, #turn span, #score, #goal { animation: none; }
       }
     </style>
   </head>
@@ -97,6 +120,9 @@
       <ol id="order" aria-hidden="true"></ol>
       <div id="hint" role="status"></div>
     </div>
+
+    <div id="score" hidden></div>
+    <div id="goal" hidden>GOAL!</div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

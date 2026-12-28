@@ -12,6 +12,7 @@ export class Scoreboard {
   readonly mesh: THREE.Mesh;
   private ctx: CanvasRenderingContext2D;
   private texture: THREE.CanvasTexture;
+  private material: THREE.MeshLambertMaterial;
 
   constructor(sharpness: number) {
     const canvas = document.createElement("canvas");
@@ -22,11 +23,19 @@ export class Scoreboard {
     this.texture = new THREE.CanvasTexture(canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = sharpness;
+    this.material = new THREE.MeshLambertMaterial({ map: this.texture, transparent: true });
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WIDTH, HEIGHT),
-      new THREE.MeshLambertMaterial({ map: this.texture }),
+      this.material,
     );
     this.mesh.receiveShadow = true;
+  }
+
+  // Fade away while the score is shown on screen instead.
+  fade(visible: boolean, dt: number) {
+    const { material } = this;
+    material.opacity = THREE.MathUtils.clamp(material.opacity + (visible ? dt : -dt) / 0.25, 0, 1);
+    this.mesh.visible = material.opacity > 0;
   }
 
   show(names: Record<Team, string>, score: Record<Team, number>) {
