@@ -13,12 +13,14 @@ const LOW = { x: -0.3, above: 11.5, behind: 14, lookZ: 0.75 };
 const PITCH = { angle: 62, width: 17, height: 19.6, lookZ: -0.9 };
 // Page units from the player. Straight behind, so that up on the screen is straight at the goal,
 // and high enough to see over the pencil.
-// Close to the goal it rises, so that your hand does not hide the keeper.
 const KICK = { behind: 6.6, above: 7.6 };
-const CLOSE = { distance: 7, rise: 1.4 }; // how close, and how much higher for every unit closer
+// Your hand must never hide the keeper, so the camera rises until it can see over it.
+const HAND = 3.9; // how high the hand reaches above the page
+const KEEPER_ROOM = 0.9; // how much we want to see in front of the goal line
+const HIGHEST = 14.5;
 
 // At a kick-off the ball goes backwards, so step back until your whole half is in the picture.
-const KICK_OFF = { behind: 10.8, above: 10.2 };
+const KICK_OFF = { behind: 9.9, above: 9.8 };
 
 const GLIDE = 4; // higher = faster camera
 
@@ -119,8 +121,11 @@ export class View {
     const room = Math.max(1, 1.25 / this.camera.aspect); // step back in narrow windows
     const place = ball.restart === "kick-off" ? KICK_OFF : KICK;
     const from = spot.clone().addScaledVector(forward, -place.behind * room);
-    from.y = (place.above + Math.max(CLOSE.distance - far, 0) * CLOSE.rise) * room;
-    if (place === KICK_OFF) return { from, to: spot.addScaledVector(forward, -1.5) };
+    from.y = place.above * room;
+    if (place === KICK_OFF) return { from, to: spot.addScaledVector(forward, -0.9) };
+    // A line from the camera, over the hand, reaches the page just in front of the keeper.
+    const overHand = HAND * (1 + (place.behind * room) / Math.max(far - KEEPER_ROOM, 0.5));
+    from.y = THREE.MathUtils.clamp(overHand, from.y, HIGHEST * room);
     return { from, to: spot.addScaledVector(forward, 1.9 + far * 0.12) }; // look up more when the goal is far
   }
 

@@ -1,5 +1,5 @@
 import {
-  GOAL_WIDTH, PLAYER_RADIUS, type Player, type Point, type Team,
+  GOAL_WIDTH, PITCH_HEIGHT, PITCH_WIDTH, PLAYER_RADIUS, type Player, type Point, type Team,
   attackingEnd, otherTeam, whyNot,
 } from "./rules";
 
@@ -7,12 +7,13 @@ import {
 // every player looks around their own area for the most useful spot.
 
 // Where players stand, seen by a team attacking up the page. Defenders come first.
+// (0, 0) is the centre spot and 1 is the edge of the pitch, so they fit a pitch of any size.
 const FORMATIONS: Point[][] = [
-  [{ x: -1.7, z: 3.4 }, { x: 1.7, z: 3.4 }, { x: 0, z: 2 }, { x: -2, z: -2.6 }, { x: 2, z: -2.6 }], // 2-1-2
-  [{ x: -1.6, z: 3.5 }, { x: 1.6, z: 3.5 }, { x: -2.6, z: 0.2 }, { x: 2.6, z: 0.2 }, { x: 0, z: -3.2 }], // 2-2-1
-  [{ x: 0, z: 3.7 }, { x: -2.7, z: 1.2 }, { x: 2.7, z: 1.2 }, { x: -1.5, z: -3 }, { x: 1.8, z: -2.2 }], // 1-2-2
+  [{ x: -0.4, z: 0.5 }, { x: 0.4, z: 0.5 }, { x: 0, z: 0.3 }, { x: -0.46, z: -0.4 }, { x: 0.46, z: -0.4 }], // 2-1-2
+  [{ x: -0.37, z: 0.53 }, { x: 0.37, z: 0.53 }, { x: -0.6, z: 0.03 }, { x: 0.6, z: 0.03 }, { x: 0, z: -0.48 }], // 2-2-1
+  [{ x: 0, z: 0.56 }, { x: -0.63, z: 0.18 }, { x: 0.63, z: 0.18 }, { x: -0.35, z: -0.45 }, { x: 0.42, z: -0.33 }], // 1-2-2
 ];
-const ROAM = 1.1; // how far a player may move from their place in the formation
+const ROAM = 0.9; // how far a player may move from their place in the formation
 const TRIES = 40; // spots each player thinks about
 const SHARE = { pass: 1, block: 1.2, shot: 0.8, space: 0.6 }; // what makes a spot useful
 
@@ -33,9 +34,9 @@ export function lineUp(placed: Player[], order: Team[]): Player[] {
 }
 
 function formation(team: Team): Point[] {
-  const mirror = Math.random() < 0.5 ? 1 : -1;
-  const up = team === 1 ? 1 : -1;
-  return FORMATIONS[Math.floor(Math.random() * FORMATIONS.length)].map(({ x, z }) => ({ x: x * mirror, z: z * up }));
+  const across = (PITCH_WIDTH / 2) * (Math.random() < 0.5 ? 1 : -1); // sometimes mirrored
+  const up = (PITCH_HEIGHT / 2) * (team === 1 ? 1 : -1);
+  return FORMATIONS[Math.floor(Math.random() * FORMATIONS.length)].map(({ x, z }) => ({ x: x * across, z: z * up }));
 }
 
 function bestSpot(place: Point, team: Team, players: Player[]): Point {

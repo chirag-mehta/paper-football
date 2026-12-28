@@ -1,15 +1,15 @@
 // The rules of the game. No drawing here, only decisions.
-// Positions are in page units: (0, 0) is the centre spot, z = +6.6 is the bottom goal line.
+// Positions are in page units: (0, 0) is the centre spot, z = +4.9 is the bottom goal line.
 
 export type Team = 1 | 2;
 export type Player = { team: Team; x: number; z: number; keeper: boolean };
 
 // --- The pitch ---
-export const PITCH_WIDTH = 8.6;
-export const PITCH_HEIGHT = 13.2;
-export const CENTRE_RADIUS = 1.2;
-export const BOX_WIDTH = 4; // the penalty boxes
-export const BOX_DEPTH = 1.7;
+export const PITCH_WIDTH = 6.8;
+export const PITCH_HEIGHT = 9.8;
+export const CENTRE_RADIUS = 1;
+export const BOX_WIDTH = 3.6; // the penalty boxes
+export const BOX_DEPTH = 1.4;
 export const GOAL_WIDTH = 2.2;
 
 // --- Players ---
