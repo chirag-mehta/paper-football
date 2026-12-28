@@ -189,6 +189,7 @@ const balance = new Balance(); // of the pencil that is about to kick
 
 // --- The computer: it plays red, and you play blue ---
 const COMPUTER: Team = 2;
+const COMPUTER_NAME = "AI"; // what players see
 let rival: { hand: Rival; mind: Mind } | null = null;
 const isComputer = (team: Team | undefined) => rival !== null && team === COMPUTER;
 
@@ -264,7 +265,7 @@ menu.addEventListener("submit", (event) => {
   saveNames(names);
   saveOpponent({ computer: alone, level });
   invite(alone ? level : null);
-  game.names = alone ? { ...names, 2: "Computer" } : names;
+  game.names = alone ? { ...names, [COMPUTER]: COMPUTER_NAME } : names;
   startOpening(lessMotion.matches);
 });
 
@@ -365,7 +366,7 @@ function startTurn() {
   if (game.turn % 4 === 0) sound.say([{ moment: "placing", us: team, weight: SMALL_TALK }]);
   const number = ORDER.slice(0, game.turn).filter((t) => t === team).length;
   const total = ORDER.filter((t) => t === team).length;
-  const who = isComputer(team) ? "Computer places" : rival ? "Place" : `${game.names[team]}, place`;
+  const who = isComputer(team) ? `${COMPUTER_NAME} places` : rival ? "Place" : `${game.names[team]}, place`;
   announceTurn(team, `${who} player ${number + 1} of ${total}`);
   if (number === 0 && !isComputer(team)) hint.textContent = "Click where you want them on the pitch";
   const { x, z } = benchSpot(team, number);
@@ -657,7 +658,7 @@ function giveBall(ball: Ball, message: string) {
 
 function whoseTurn(team: Team, chance: boolean, winning: boolean) {
   const name = game.names[team];
-  if (isComputer(team)) return winning ? "Computer could win it!" : chance ? "Computer has a chance!" : "Computer's turn";
+  if (isComputer(team)) return winning ? `${name} could win it!` : chance ? `${name} has a chance!` : `${name}'s turn`;
   if (rival) return winning ? "This could win it!" : chance ? "A chance to score!" : "Your turn";
   return winning ? `${name}, this could win it!` : chance ? `${name}, a chance to score!` : `${name}'s turn`;
 }
@@ -857,7 +858,7 @@ function saveShot({ result }: Shot) {
 function resume({ level, names, score, players, ball }: Match) {
   intro.finish();
   invite(level);
-  game.names = names;
+  game.names = level ? { ...names, [COMPUTER]: COMPUTER_NAME } : names; // older matches called it something else
   game.score = score;
   startOpening(true);
   for (const player of players.slice(KEEPERS.length)) addPlayer(player);
@@ -1095,7 +1096,7 @@ function showWinner(winner: Team) {
   announceTurn(winner, "Full time");
   for (const team of [1, 2] as Team[]) teamPencils[team].rest();
   const title = result.querySelector("h2")!;
-  title.textContent = !rival ? `${game.names[winner]} wins!` : isComputer(winner) ? "Computer wins!" : "You win!";
+  title.textContent = !rival ? `${game.names[winner]} wins!` : isComputer(winner) ? `${COMPUTER_NAME} wins!` : "You win!";
   title.className = `team${winner}`;
   result.querySelector("p")!.textContent = `${game.score[winner]} to ${game.score[otherTeam(winner)]}`;
   result.hidden = false;
