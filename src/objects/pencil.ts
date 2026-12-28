@@ -195,10 +195,6 @@ export class Pencil {
     this.jobs.push({ kind: "go", to: { x: 17, y: 4, z: -4, flip: 0, rest: 0 } });
     this.run(() => (this.model.visible = false));
   }
-  // Wait in the air, off to the side.
-  hover() {
-    this.jobs.push({ kind: "go", to: { x: PAGE_WIDTH / 2 + 2.3, y: 2.5, z: 0, flip: 0, rest: 0 } });
-  }
 
   // Drop everything and be ready for new jobs, from wherever the pencil is now.
   stop() {

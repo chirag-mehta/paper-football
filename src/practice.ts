@@ -90,7 +90,7 @@ export class Practice {
     pencil.draw(`M${x * side} ${-half} L${(x + depth) * side} ${-half} L${(x + depth) * side} ${half} L${x * side} ${half}`, {
       x: PLACE.x, z: PLACE.z, speed: 14, width: 0.07,
     });
-    pencil.hover();
+    pencil.rest();
     pencil.run(() => {
       const draw = (t: Team, spots: Point[]) => {
         for (const spot of spots.map(at)) {

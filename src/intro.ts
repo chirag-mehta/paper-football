@@ -105,7 +105,7 @@ export class Intro {
     }
 
     if (this.step === "kicked" && this.time > TIMES.ruler) {
-      pencil.hover();
+      pencil.rest();
       ruler.lay(START, direction, this.length);
       sound.ruler();
       this.goTo("rolling");
@@ -138,9 +138,9 @@ export class Intro {
     const { pencil, finger, ruler, sparks, view } = this.things;
     if (this.step === "writing") {
       pencil.finish();
-      pencil.hover();
+      pencil.rest();
     } else if (this.step === "pressing") {
-      pencil.hover();
+      pencil.rest();
     }
     finger.letGo();
     ruler.lift();

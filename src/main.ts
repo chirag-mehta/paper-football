@@ -113,13 +113,13 @@ notebook.stickInside(scoreboard.mesh, 4.2, 0); // past the fans
 // The yellow pencil draws the title and the pitch. Then each player has their own.
 const pencil = new Pencil(
   { ink: notebook.ink, y: COVER_Y },
-  { body: "#ffb81c", lead: "#35343a", ink: "52,50,58", restZ: -1.5 },
+  { body: "#ffb81c", lead: "#35343a", ink: "52,50,58", restZ: -1.3 },
 );
 const TEAM_INK: Record<Team, string> = { 1: "38,88,176", 2: "200,48,38" };
 const teamPencils: Record<Team, Pencil> = {
   1: new Pencil(
     { ink: page.ink, y: PAGE_Y + 0.01 },
-    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: TEAM_INK[1], restZ: 0.9, hand: true },
+    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: TEAM_INK[1], restZ: 1.6, hand: true },
   ),
   2: new Pencil(
     { ink: page.ink, y: PAGE_Y + 0.01 },
@@ -217,7 +217,7 @@ function startOpening() {
   for (const team of [1, 2] as Team[]) finalists.querySelector(`.team${team}`)!.textContent = game.names[team];
 
   pencil.stop();
-  pencil.hover();
+  pencil.rest();
   pencil.wait(OPENING.pencil - 0.45);
   pencil.run(() => (pencil.surface = { ink: page.ink, y: PAGE_Y + 0.01 }));
   pencil.draw(PITCH, { speed: PITCH_DRAWING_SPEED, width: 0.06 });
