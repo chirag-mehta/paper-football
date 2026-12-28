@@ -90,6 +90,8 @@ export class Guide {
   private placed = 0;
   private next = -1; // whose turn it is to go on, or -1
   private inHand = false; // has the mouse picked them up?
+  private turnArrows = new TurnArrows();
+  turnedBefore = false; // they know how to turn the view, so there is no need to point it out
   still = false; // for people who prefer less motion
 
   constructor(sharpness: number) {
@@ -98,6 +100,7 @@ export class Guide {
     this.farHalf = new Overlay(0.006, sharpness);
     this.group.add(this.names.mesh, this.blocked.mesh, this.farHalf.mesh);
     this.group.add(this.ghosts[1], this.ghosts[2], ...this.bench.map(({ shape }) => shape));
+    this.group.add(this.turnArrows.mesh);
     this.preview(null);
     this.paintBlocked();
     this.paintFarHalf();
@@ -169,8 +172,20 @@ export class Guide {
     this.refusing = amount;
   }
 
+  // Two arrows round the ball: you can turn the view. null = not now.
+  turn(ball: { x: number; z: number } | null, heading = 0, turning = false) {
+    const { mesh } = this.turnArrows;
+    this.turnArrows.target = !ball ? 0 : turning ? 0.85 : this.turnedBefore ? 0.28 : 0.7;
+    if (!ball) return;
+    // Until someone tries it, they sway, to show what they do.
+    const sway = this.turnedBefore || turning || this.still ? 0 : Math.sin(this.time * 2.2) * 0.13;
+    mesh.position.set(ball.x, 0.012, ball.z);
+    mesh.rotation.set(-Math.PI / 2, 0, heading + sway);
+  }
+
   update(dt: number) {
     this.time += dt;
+    this.turnArrows.update(dt);
     this.names.update(dt);
     this.blocked.update(dt);
     this.farHalf.update(dt);
@@ -201,6 +216,50 @@ export class Guide {
       ctx.fill();
       shade(ctx, 0.5, 0.2);
     });
+  }
+}
+
+// A pencil arrow on either side of the ball, on the side nearest to you.
+const ARROWS = { radius: 1.75, from: 0.42, to: 1.12, head: 0.24, size: 4.4, pixels: 512 };
+
+class TurnArrows {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  target = 0; // the opacity they are fading towards
+
+  constructor() {
+    const { size, pixels, radius, from, to, head } = ARROWS;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = pixels;
+    const ctx = canvas.getContext("2d")!;
+    ctx.setTransform(pixels / size, 0, 0, pixels / size, pixels / 2, pixels / 2);
+    ctx.strokeStyle = "#3a383f";
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const side of [-1, 1]) {
+      const at = (angle: number, r = radius) => [Math.sin(angle) * r * side, Math.cos(angle) * r] as const;
+      // Drawn twice, slightly off, like everything else on this page.
+      for (const [off, width] of [[0, 0.06], [0.035, 0.035]]) {
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        for (let i = 0; i <= 12; i++) ctx.lineTo(...at(from + ((to - from) * i) / 12, radius + off * Math.sin(i * 0.7)));
+        ctx.moveTo(...at(to - head / radius, radius - head * 0.75));
+        ctx.lineTo(...at(to + off * 0.5));
+        ctx.lineTo(...at(to - head / radius, radius + head * 0.75));
+        ctx.stroke();
+      }
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, depthWrite: false }),
+    );
+    this.mesh.visible = false;
+  }
+
+  update(dt: number) {
+    const { material } = this.mesh;
+    material.opacity = THREE.MathUtils.damp(material.opacity, this.target, 8, dt);
+    this.mesh.visible = material.opacity > 0.01;
   }
 }
 

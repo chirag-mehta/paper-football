@@ -50,6 +50,7 @@ export class View {
   private chasing: { ball: Point; direction: Point } | null = null;
   private jolted = { x: 0, z: 0, size: 0, time: 1 };
   push = 0; // from 0 to 1: lean in, while somebody presses
+  turned = 0; // how far the player has turned the view around the ball, in radians
   private started = false; // has anything been on screen yet?
 
   // Look over the shoulder of whoever has the ball, at the goal they attack.
@@ -63,6 +64,11 @@ export class View {
     this.moveTo({ ...ball }, close ? ACROSS.close : ACROSS.near);
   }
 
+  // Walk around the ball. It lasts until the ball moves on.
+  turn(angle: number) {
+    this.turned += angle;
+  }
+
   wholePitch() {
     this.moveTo(null);
   }
@@ -70,6 +76,7 @@ export class View {
   // Fly low behind the ball. Call it every frame with where the ball is.
   chase(ball: Point, direction: Point) {
     const starting = !this.chasing;
+    if (starting) this.stayTurned();
     this.chasing = { ball, direction };
     if (starting) this.cutIfTurning();
   }
@@ -90,9 +97,15 @@ export class View {
 
   // Page directions as seen on screen: x to the right, z towards us.
   onScreen(x: number, y: number, z: number) {
-    const { from, to } = this.pose;
+    const { from, to } = this.seen();
     const back = new THREE.Vector3(from.x - to.x, 0, from.z - to.z).normalize();
     return new THREE.Vector3(back.z * x + back.x * z, y, -back.x * x + back.z * z);
+  }
+
+  // Which way we look along the page: 0 is up the page, and it grows anticlockwise.
+  get heading() {
+    const { from, to } = this.seen();
+    return Math.atan2(from.x - to.x, from.z - to.z);
   }
 
   // Would this point on the page be in the picture right now?
@@ -111,9 +124,10 @@ export class View {
     const pull = this.opened < 1 ? 1 : 1 - Math.exp(-(this.chasing ? CHASE.glide : GLIDE) * dt);
     this.pose.from.lerp(from, pull);
     this.pose.to.lerp(to, pull);
-    this.camera.position.copy(this.pose.from);
-    if (this.push && !this.cutsOnly) this.camera.position.lerp(this.pose.to, this.push * 0.07);
-    this.camera.lookAt(this.pose.to);
+    const seen = this.seen();
+    this.camera.position.copy(seen.from);
+    if (this.push && !this.cutsOnly) this.camera.position.lerp(seen.to, this.push * 0.07);
+    this.camera.lookAt(seen.to);
     this.jolted.time += dt;
     const shake = this.jolted.size * Math.max(1 - this.jolted.time / JOLT_SECONDS, 0) ** 2 * Math.cos(this.jolted.time * 42);
     this.camera.position.x += this.jolted.x * shake;
@@ -132,6 +146,7 @@ export class View {
 
   // Glide if we stay facing roughly the same way. Otherwise cut, because swinging round makes you dizzy.
   private moveTo(ball: Ball | null, across = 0) {
+    this.stayTurned();
     this.ball = ball;
     this.across = across;
     this.chasing = null;
@@ -143,6 +158,23 @@ export class View {
     const facing = ({ from, to }: Pose) => new THREE.Vector2(to.x - from.x, to.z - from.z).normalize();
     const turn = facing(this.pose).dot(facing(this.wanted()));
     if (turn < 0.6 || this.cutsOnly) this.cutting = true;
+  }
+
+  // The pose, after the player has turned it around the ball.
+  private seen(): Pose {
+    const { ball, turned, pose } = this;
+    if (!ball || !turned) return pose;
+    const around = (point: THREE.Vector3) => {
+      const middle = new THREE.Vector3(ball.x, 0, ball.z);
+      return point.clone().sub(middle).applyAxisAngle(this.camera.up, turned).add(middle);
+    };
+    return { from: around(pose.from), to: around(pose.to) };
+  }
+
+  // Before moving on: start from what is on screen now, and forget the turning.
+  private stayTurned() {
+    this.pose = this.seen();
+    this.turned = 0;
   }
 
   private wanted(): Pose {

@@ -23,7 +23,7 @@ import {
 } from "./rules";
 import { Practice } from "./practice";
 import { Mind, Rival } from "./rival";
-import { type Match, forgetMatch, loadMatch, loadNames, loadOpponent, saveMatch, saveNames, saveOpponent } from "./save";
+import { type Match, forgetMatch, loadMatch, loadNames, loadOpponent, saveMatch, saveNames, saveOpponent, loadTurned, saveTurned } from "./save";
 import { SetPieces } from "./objects/setpieces";
 import { Sound } from "./sound";
 import { BIG, REAL_CHANCE, SMALL_TALK, Story } from "./story";
@@ -165,6 +165,8 @@ const game = {
   placed: null as (Point & { settling: boolean; time: number }) | null, // the player that was just drawn
   ball: kickOff(FIRST_KICK), // who has possession, and where
   grabbed: null as THREE.Vector2 | null, // where the mouse was when it grabbed the pencil, or null
+  turning: null as number | null, // the bit of paper you turn the view by: which way it is from the ball, or null
+  walking: 0, // turning with the arrow keys, from -1 (left) to 1 (right)
   pressing: false, // is a finger pushing on the pencil, yours or the computer's?
   passes: 0, // in a row, without losing the ball
   touched: 0, // when the pencil was last held, on this turn
@@ -208,6 +210,7 @@ const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 balance.steady = view.cutsOnly = fans.still = sparks.still = guide.still = setPieces.still = lessMotion.matches;
+guide.turnedBefore = loadTurned();
 
 // First the intro, then the menu, where the pencils practise little moves under the label.
 const cover = { ink: notebook.ink, y: COVER_Y };
@@ -435,12 +438,50 @@ renderer.domElement.addEventListener("pointerup", (event) => {
 });
 renderer.domElement.addEventListener("pointerdown", (event) => {
   trackMouse(event);
-  if (event.button !== 0 || game.screen !== "aiming" || isComputer(game.ball.team) || !overPencil()) return;
-  game.grabbed = game.mouse!.clone();
+  if (event.button !== 0 || game.screen !== "aiming" || isComputer(game.ball.team)) return;
+  if (overPencil()) game.grabbed = game.mouse!.clone();
+  else game.turning = mouseFromBall();
 });
 // Let go before the pencil slips, and nothing happens.
 for (const lifted of ["pointerup", "pointercancel", "blur"]) {
-  window.addEventListener(lifted, () => (game.grabbed = null));
+  window.addEventListener(lifted, () => (game.grabbed = game.turning = null));
+}
+
+// --- Turning the view around the ball, to line up a kick ---
+const WALK = { speed: 1.9, ease: 9 }; // with the arrow keys, in radians a second
+const FASTEST_TURN = 0.3; // radians a frame, for when the mouse crosses the ball
+const walkKeys = { ArrowLeft: 1, ArrowRight: -1 } as Record<string, number>;
+const held = new Set<string>();
+window.addEventListener("keydown", ({ key }) => key in walkKeys && held.add(key));
+window.addEventListener("keyup", ({ key }) => held.delete(key));
+window.addEventListener("blur", () => held.clear());
+
+// Which way is the paper under the mouse, seen from the ball?
+function mouseFromBall() {
+  const spot = onPage(game.mouse);
+  if (!spot || Math.hypot(spot.x - game.ball.x, spot.z - game.ball.z) < 0.3) return null;
+  return Math.atan2(spot.x - game.ball.x, spot.z - game.ball.z);
+}
+
+function updateTurning(dt: number) {
+  const mayTurn = !game.grabbed && !isComputer(game.ball.team) && !resetQuestion.open;
+  const wanted = mayTurn ? [...held].reduce((sum, key) => sum + walkKeys[key], 0) : 0;
+  game.walking = THREE.MathUtils.damp(game.walking, wanted, WALK.ease, dt);
+  let angle = Math.abs(game.walking) > 0.01 ? game.walking * WALK.speed * dt : 0;
+  // The paper sticks to the mouse, as if you turned the notebook with your hand.
+  const now = game.turning === null ? null : mouseFromBall();
+  if (now !== null) {
+    const behind = game.turning! - now;
+    angle += THREE.MathUtils.clamp(Math.atan2(Math.sin(behind), Math.cos(behind)), -FASTEST_TURN, FASTEST_TURN);
+  }
+  if (angle) view.turn(angle);
+  const turning = now !== null || wanted !== 0;
+  if (turning) game.touched = game.time; // you are busy, so nobody hurries you
+  if (Math.abs(view.turned) > 0.3 && !guide.turnedBefore) {
+    guide.turnedBefore = true;
+    saveTurned();
+  }
+  guide.turn(mayTurn ? game.ball : null, view.heading, turning);
 }
 
 function placePlayer() {
@@ -533,7 +574,7 @@ function giveBall(ball: Ball, message: string) {
   const { team } = ball;
   game.ball = ball;
   saveMatch(game);
-  game.grabbed = null;
+  game.grabbed = game.turning = null;
   game.pressing = false;
   balance.reset();
   goTo("aiming");
@@ -607,6 +648,7 @@ function handWants() {
 
 // You hold the top of the pencil and press. Lean it one way, and the tip wants to shoot out the other way.
 function updateAiming(dt: number) {
+  updateTurning(dt);
   const { team, x, z } = game.ball;
   const pencil = teamPencils[team];
   const computer = isComputer(team);
@@ -660,7 +702,8 @@ function updateAiming(dt: number) {
     const side = computer ? -1 : 1; // the computer sits across the table
     fingers[team].press(spot, view.onScreen((left ? -0.8 : 0.8) * side, 0, 0.6 * side), pressure, left);
   }
-  renderer.domElement.style.cursor = game.grabbed ? "grabbing" : overPencil() ? "grab" : "";
+  const holding = game.grabbed || game.turning !== null;
+  renderer.domElement.style.cursor = computer ? "" : holding ? "grabbing" : overPencil() ? "grab" : "ew-resize";
 
   const { direction } = balance;
   if (!pressing || !balance.slips) return;
@@ -684,6 +727,7 @@ function feelTension(strain: number) {
 
 function flick(direction: Point) {
   guide.kickOff(null);
+  guide.turn(null);
   const { team, x, z } = game.ball;
   const start = { x, z };
   const shot = shoot(game.ball, direction, game.players);

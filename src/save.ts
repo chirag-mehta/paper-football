@@ -62,6 +62,17 @@ export function loadOpponent(): Opponent {
   return { computer: true, level: "easy" };
 }
 
+// Has anyone here turned the view yet? If so, the arrows that show how can fade.
+const TURNED = "paper-football turned";
+export const saveTurned = () => write(TURNED, "yes");
+export function loadTurned() {
+  try {
+    return localStorage.getItem(TURNED) === "yes";
+  } catch {
+    return false;
+  }
+}
+
 function write(key: string, text: string) {
   try {
     localStorage.setItem(key, text);
