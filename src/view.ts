@@ -38,6 +38,7 @@ export class View {
   private ball: Ball | null = null; // whose shoulder we look over, or null for the whole pitch
   private pose: Pose = { from: new THREE.Vector3(), to: new THREE.Vector3() };
   private cutting = false;
+  private started = false; // has anything been on screen yet?
 
   // Look over the shoulder of whoever has the ball, at the goal they attack.
   kick(ball: Ball) {
@@ -63,7 +64,7 @@ export class View {
 
   update(dt: number) {
     if (this.cutting) {
-      this.beforeCut();
+      if (this.started) this.beforeCut();
       this.pose = this.wanted();
       this.cutting = false;
     }
@@ -74,6 +75,7 @@ export class View {
     this.camera.position.copy(this.pose.from);
     this.camera.lookAt(this.pose.to);
     this.camera.updateMatrixWorld();
+    this.started = true;
   }
 
   // Fit the picture to the window. Returns the size of one page unit in the menu, in pixels.

@@ -84,22 +84,22 @@
       #score .team1 { color: #2f66c4; }
       #score .team2 { color: #d2402f; }
       #score b { font-weight: 400; }
-      #result {
+      #result, #reset-question {
         position: fixed; left: 50%; top: 50%; translate: -50% -50%; rotate: -1.5deg;
         padding: 22px 44px 28px; text-align: center; background: #fbf5e6; color: #3a383f;
         box-shadow: 4px 8px 20px rgb(0 0 0 / 0.3); animation: pop 350ms var(--ease-out);
       }
-      #result h2 { margin: 0; font-size: 64px; font-weight: 400; line-height: 1.1; white-space: nowrap; }
-      #result p { margin: 0 0 18px; font-size: 34px; }
+      #result h2, #reset-question h2 { margin: 0; font-size: 64px; font-weight: 400; line-height: 1.1; white-space: nowrap; }
+      #result p, #reset-question p { margin: 0 0 18px; font-size: 34px; }
       #result .team1 { color: #2f66c4; }
       #result .team2 { color: #d2402f; }
-      #result button {
+      #result button, #reset-question button {
         margin: 0 6px; padding: 5px 22px 8px; border: 2.5px solid #3a383f; border-radius: 6px;
         background: none; color: inherit; font: inherit; font-size: 26px; cursor: pointer;
         transition: transform 140ms var(--ease-out);
       }
-      #result #rematch { background: #ffd84d; }
-      #result button:active { transform: scale(0.97); }
+      #result #rematch, #reset-question #keep-playing { background: #ffd84d; }
+      #result button:active, #reset-question button:active { transform: scale(0.97); }
       #goal {
         position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none;
         font-size: min(15vw, 26vh); line-height: 1; rotate: -6deg;
@@ -146,10 +146,17 @@
         20%, 36%, 52%, 68% { transform: rotate(5deg); }
         100% { opacity: 0; transform: none; }
       }
-      #sound {
+      #sound, #reset {
         position: fixed; right: 16px; bottom: 16px; display: grid; padding: 9px; cursor: pointer;
         border: 0; border-radius: 50%; background: #3a383f; color: #fbf5e6;
       }
+      #reset { right: 72px; }
+      #reset[hidden] { display: none; }
+      #reset-question { inset: 0; translate: none; margin: auto; border: 0; }
+      #reset-question:not([open]) { display: none; }
+      #reset-question::backdrop { background: rgb(18 26 24 / 0.45); }
+      #reset-question h2 { font-size: 52px; }
+      #reset-question p { font-size: 26px; }
       #sound .cross, #sound.off .on { display: none; }
       #sound.off .cross { display: inline; }
       #goal.team1 { color: #2f66c4; }
@@ -160,7 +167,7 @@
       }
       #hint:empty { display: none; }
       #quick {
-        position: fixed; right: 76px; bottom: 16px; display: flex; align-items: center; gap: 9px;
+        position: fixed; right: 132px; bottom: 16px; display: flex; align-items: center; gap: 9px;
         padding: 3px 18px 6px 14px; font-size: 24px; cursor: pointer;
         background: #ffd84d; border: 2.5px solid var(--pencil);
         border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
@@ -220,6 +227,17 @@
       </svg>
       <span></span>
     </button>
+    <button id="reset" aria-label="Start over" title="Start over" hidden>
+      <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 9 A11 11 0 1 1 5 17 M7.500 3 L7.500 10 L14.500 10" />
+      </svg>
+    </button>
+    <dialog id="reset-question" aria-labelledby="reset-title">
+      <h2 id="reset-title">Start over?</h2>
+      <p>This match will be gone.</p>
+      <button id="keep-playing">Keep playing</button>
+      <button id="start-over">Start over</button>
+    </dialog>
     <button id="sound" aria-label="Sound" title="Sound on or off">
       <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 12 H10 L17 6 V26 L10 20 H5 Z" fill="currentColor" />

@@ -18,6 +18,7 @@ import {
   attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot,
 } from "./rules";
 import { Practice } from "./practice";
+import { type Match, forgetMatch, loadMatch, loadNames, saveMatch, saveNames } from "./save";
 import { Sound } from "./sound";
 import { View, easeInOut } from "./view";
 
@@ -193,19 +194,21 @@ const intro = new Intro({ pencil, finger: fingers[1], notebook, ruler, sparks, s
 scene.add(intro.ball.group);
 const practice = new Practice(pencil, teamPencils, football);
 for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => intro.finish());
+[player1Input.value, player2Input.value] = Object.values(loadNames());
 
 menu.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page
   if (game.screen !== "menu") return;
   game.names = { 1: player1Input.value.trim(), 2: player2Input.value.trim() };
-  menu.classList.add("leaving");
-  menu.inert = true;
-  startOpening();
+  saveNames(game.names);
+  startOpening(lessMotion.matches);
 });
 
 // --- From the menu to the pitch ---
-function startOpening() {
+function startOpening(instantly: boolean) {
   goTo("opening");
+  menu.classList.add("leaving");
+  menu.inert = true;
   showScore();
   notebook.putOnCover(intro.ball.group);
 
@@ -229,7 +232,7 @@ function startOpening() {
   pencil.run(startPlacing);
   pencil.leave();
 
-  if (lessMotion.matches) {
+  if (instantly) {
     game.time = 100; // skip to the end
     for (const team of [1, 2] as Team[]) teamPencils[team].finish();
     updateOpening();
@@ -260,6 +263,7 @@ function startPlacing() {
   sound.setMood("placing");
   guide.show(game.names);
   hud.hidden = false;
+  resetButton.hidden = false;
   for (const keeper of KEEPERS) addPlayer(keeper);
   startTurn();
 }
@@ -289,6 +293,7 @@ function startTurn() {
     return;
   }
 
+  saveMatch(game);
   const number = ORDER.slice(0, game.turn).filter((t) => t === team).length;
   const total = ORDER.filter((t) => t === team).length;
   announceTurn(team, `${game.names[team]}, place player ${number + 1} of ${total}`);
@@ -444,6 +449,7 @@ function blowWhistle(...blasts: number[]) {
 function giveBall(ball: Ball, message: string) {
   const { team } = ball;
   game.ball = ball;
+  saveMatch(game);
   game.grabbed = null;
   game.pressure = 0;
   game.lean.set(0, 0);
@@ -575,6 +581,7 @@ function flick(direction: Point) {
   const length = Math.hypot(shot.end.x - x, shot.end.z - z);
   game.shot = { ...shot, start, direction, length, step: "mark", rolled: Math.min(FLICK.mark + BALL_RADIUS, length) };
   goTo("shooting");
+  saveShot(shot);
   hint.textContent = "";
   game.grabbed = null;
   renderer.domElement.style.cursor = "";
@@ -585,6 +592,32 @@ function flick(direction: Point) {
   sound.kick();
   sparks.snap(start, team);
   football.strike(start, direction, game.shot.rolled); // it stops just past the mark, so you can still see the line
+}
+
+// Save what the kick leads to straight away, so nobody can take it back by reloading.
+function saveShot({ result }: Shot) {
+  if (result.kind === "ball") return saveMatch({ ...game, ball: result.ball });
+  const { scorer } = result;
+  const score = { ...game.score, [scorer]: game.score[scorer] + 1 };
+  if (score[scorer] >= GOALS_TO_WIN) forgetMatch();
+  else saveMatch({ ...game, score, ball: kickOff(otherTeam(scorer)) });
+}
+
+// Carry on from a saved match, without the intro.
+function resume({ names, score, players, ball }: Match) {
+  intro.finish();
+  game.names = names;
+  game.score = score;
+  startOpening(true);
+  for (const player of players.slice(KEEPERS.length)) addPlayer(player);
+  for (const team of [1, 2] as Team[]) teamPencils[team].finish();
+  // The ball must point at the players on the page.
+  game.players = players;
+  game.turn = players.length - KEEPERS.length;
+  if (game.turn < ORDER.length) return startTurn();
+  guide.finishPlacing();
+  quickButton.hidden = true;
+  giveBall(ball, ball.restart === "kick-off" ? KICK_OFF : "Welcome back!");
 }
 
 // First the mark, then the ruler, then read along the ruler to see where the ball went.
@@ -730,6 +763,7 @@ const result = document.querySelector<HTMLDivElement>("#result")!;
 
 function showWinner(winner: Team) {
   goTo("won");
+  resetButton.hidden = true;
   sound.setMood("won");
   sound.cheer();
   sing(winner);
@@ -749,11 +783,28 @@ function showWinner(winner: Team) {
 // Same players in the same places. Whoever lost kicks off, which game.ball already says.
 document.querySelector("#rematch")!.addEventListener("click", () => {
   result.hidden = true;
+  resetButton.hidden = false;
   game.score = { 1: 0, 2: 0 };
   showScore();
   startMatch(KICK_OFF);
 });
-document.querySelector("#new-game")!.addEventListener("click", () => location.reload());
+document.querySelector("#new-game")!.addEventListener("click", startOver);
+
+// --- Starting over: back to the menu, with the names still filled in ---
+const SKIP_INTRO = "paper-football skip intro";
+function startOver() {
+  forgetMatch();
+  sessionStorage.setItem(SKIP_INTRO, "yes");
+  location.reload();
+}
+const resetButton = document.querySelector<HTMLButtonElement>("#reset")!;
+const resetQuestion = document.querySelector<HTMLDialogElement>("#reset-question")!;
+resetButton.addEventListener("click", () => {
+  resetQuestion.showModal();
+  resetButton.blur();
+});
+resetQuestion.querySelector("#start-over")!.addEventListener("click", startOver);
+resetQuestion.querySelector("#keep-playing")!.addEventListener("click", () => resetQuestion.close());
 
 // --- Sound: it can only start once somebody clicks or types ---
 for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => sound.wake());
@@ -835,7 +886,14 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-if (lessMotion.matches) intro.finish();
+const saved = loadMatch();
+if (saved) {
+  await document.fonts.load('20px "Patrick Hand"'); // names are drawn on the page, so the font must be ready
+  resume(saved);
+} else if (lessMotion.matches || sessionStorage.getItem(SKIP_INTRO)) {
+  intro.finish();
+}
+sessionStorage.removeItem(SKIP_INTRO);
 
 let lastTime = performance.now();
 renderer.setAnimationLoop(() => {
