@@ -890,9 +890,10 @@ function finishShot({ result }: Shot) {
     return;
   }
   const { scorer } = result;
+  const own = scorer !== game.ball.team;
   game.score[scorer]++;
   showScore();
-  announceTurn(scorer, rival && scorer !== COMPUTER ? "You score!" : `${game.names[scorer]} scores!`);
+  announceTurn(scorer, own ? "Own goal!" : rival && scorer !== COMPUTER ? "You score!" : `${game.names[scorer]} scores!`);
   goalText.className = `team${scorer}`;
   goalText.hidden = false;
   game.ball = kickOff(otherTeam(scorer));

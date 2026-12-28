@@ -29,7 +29,7 @@ Then open the address it prints.
 2. When you have the ball, grab the top of your pencil and drag. The ball shoots out the **opposite** way to the lean.
 3. Whoever the ball reaches first has it next, on either team.
 
-Kick-offs must go backwards, and you can't score straight from a kick-off or a throw-in. The match saves itself, so you can close the tab and carry on later.
+Kick-offs must go backwards, and you can't score straight from a kick-off or a throw-in. Own goals always count, so mind your own net. The match saves itself, so you can close the tab and carry on later.
 
 ## Look around the code
 
