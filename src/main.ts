@@ -710,7 +710,7 @@ function react({ team, restart }: Ball) {
   const kicker = game.ball.team;
   const kept = team === kicker && !restart;
   game.passes = kept ? game.passes + 1 : 0;
-  if (restart) blowWhistle(0.22);
+  if (restart) blowWhistle(0.35);
 
   if (game.passes >= OLE) {
     sound.ole();

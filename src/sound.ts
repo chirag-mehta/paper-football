@@ -5,6 +5,7 @@ import { type Crowd, noise, recordCrowd, syllables } from "./voices";
 
 // --- How loud each part is, from 0 to 1 ---
 const LOUDNESS = { crowd: 0.95, music: 0.65, effects: 0.95 };
+const WHISTLE = 0.6;
 
 // --- The music: 16 steps to a bar ---
 const BEATS_PER_MINUTE = { start: 112, perGoal: 2.5 }; // a close match gets faster and faster
@@ -37,6 +38,7 @@ export class Sound {
   private musicBus!: GainNode;
   private musicTone!: BiquadFilterNode;
   private effects!: GainNode;
+  private around!: GainNode; // the crowd and the music, which make way for the whistle
   private scribbling!: GainNode;
   private hiss!: AudioBuffer;
   private crowd: Crowd | null = null;
@@ -81,11 +83,12 @@ export class Sound {
     soft.connect(ctx.destination);
     this.master = gain(this.muted ? 0 : 1, limiter);
     this.effects = gain(LOUDNESS.effects, this.master);
-    this.crowdTone = tone(gain(LOUDNESS.crowd, this.master), 1200);
+    this.around = gain(1, this.master);
+    this.crowdTone = tone(gain(LOUDNESS.crowd, this.around), 1200);
     this.crowdBus = gain(0, this.crowdTone);
-    this.musicTone = tone(gain(LOUDNESS.music, this.master), 12000);
+    this.musicTone = tone(gain(LOUDNESS.music, this.around), 12000);
     this.musicBus = gain(0, this.musicTone);
-    this.jeering = gain(0, this.master);
+    this.jeering = gain(0, this.around);
     this.hiss = noise(ctx, 2);
 
     // Pencil on paper: always running, turned up only while something is drawn.
@@ -264,11 +267,14 @@ export class Sound {
   whistle(...blasts: number[]) {
     this.now((at) => {
       const { ctx } = this;
+      const seconds = blasts.reduce((sum, length) => sum + length + 0.09, 0);
+      this.around.gain.setTargetAtTime(0.3, at, 0.015);
+      this.around.gain.setTargetAtTime(1, at + seconds, 0.25);
       for (const length of blasts) {
         const volume = ctx!.createGain();
         volume.gain.setValueAtTime(0, at);
-        volume.gain.linearRampToValueAtTime(0.16, at + 0.015);
-        volume.gain.setValueAtTime(0.16, at + length - 0.04);
+        volume.gain.linearRampToValueAtTime(WHISTLE, at + 0.015);
+        volume.gain.setValueAtTime(WHISTLE, at + length - 0.04);
         volume.gain.linearRampToValueAtTime(0, at + length);
         volume.connect(this.effects);
         const chop = ctx!.createGain();
@@ -298,16 +304,16 @@ export class Sound {
   }
 
   cheer(loudness = 1) {
-    if (this.crowd) this.play(this.crowd.cheer, loudness, this.effects);
+    if (this.crowd) this.play(this.crowd.cheer, loudness, this.around);
   }
   groan() {
-    if (this.crowd) this.play(this.crowd.groan, 0.5, this.effects);
+    if (this.crowd) this.play(this.crowd.groan, 0.5, this.around);
   }
   gasp() {
-    if (this.crowd) this.play(this.crowd.ooh, 0.4, this.effects);
+    if (this.crowd) this.play(this.crowd.ooh, 0.4, this.around);
   }
   applaud() {
-    if (this.crowd) this.play(this.crowd.applause, 0.5, this.effects);
+    if (this.crowd) this.play(this.crowd.applause, 0.5, this.around);
   }
   // What a crowd shouts when its team keeps passing and nobody can get the ball.
   ole() {
