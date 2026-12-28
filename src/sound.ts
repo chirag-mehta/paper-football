@@ -20,9 +20,10 @@ const HAT = "..x...x...x...x.";
 // Steps up from A, one number per half note. "." is a rest.
 const BASS = [0, 0, -4, -4, 3, 3, -2, -2]; // one for each half bar, over four bars
 const STEPS = 64; // four bars
-export type Mood = "menu" | "placing" | "playing" | "goal" | "won";
+export type Mood = "intro" | "menu" | "placing" | "playing" | "goal" | "won";
 // During play there is no music, just like in a real stadium.
 const MOODS: Record<Mood, { music: number; murmur: number; singing: number }> = {
+  intro: { music: 0, murmur: 0.4, singing: 0 }, // a stadium, far away
   menu: { music: 0.75, murmur: 0.12, singing: 0 },
   placing: { music: 0.3, murmur: 0.6, singing: 0.25 },
   playing: { music: 0, murmur: 0.8, singing: 0.75 },
@@ -31,7 +32,7 @@ const MOODS: Record<Mood, { music: number; murmur: number; singing: number }> = 
 };
 
 export class Sound {
-  private ctx: AudioContext | null = null; // browsers only allow sound after a click or key press
+  private ctx: AudioContext | null = null;
   private master!: GainNode;
   private crowdBus!: GainNode;
   private musicBus!: GainNode;
@@ -48,7 +49,7 @@ export class Sound {
   private singers: Team | null = null;
   private tempo = BEATS_PER_MINUTE.start;
   private isClapping = false; // everyone together, to get behind a player who is taking their time
-  private mood: Mood = "menu";
+  private mood: Mood = "intro";
   private strain = 0;
   private nextRoll = 0;
   private nextBeat = 0;
@@ -58,9 +59,18 @@ export class Sound {
   private stepTime = 0;
   muted = localStorage.getItem("muted") === "yes";
 
-  // Call this from a click or a key press.
+  // Browsers only allow sound after a click or a key press. Call this from one.
   wake() {
-    if (this.ctx) return;
+    if (this.ctx?.state !== "running") this.ctx?.resume();
+  }
+
+  // Would anything be heard right now? If the sound is off on purpose, there is nothing to wait for.
+  get ready() {
+    return this.muted || this.ctx?.state === "running";
+  }
+
+  // Get everything ready, so it can start the moment it is allowed to.
+  prepare() {
     const ctx = (this.ctx = new AudioContext());
     const gain = (value: number, to: AudioNode) => {
       const node = ctx.createGain();
@@ -151,6 +161,15 @@ export class Sound {
   setMood(mood: Mood) {
     this.mood = mood;
     this.settle(mood === "goal" ? 0.05 : 0.5);
+  }
+
+  // Start the music right now, from its first beat.
+  drop() {
+    this.setMood("menu");
+    if (!this.ctx) return;
+    this.step = 0;
+    this.stepTime = this.ctx.currentTime + 0.01;
+    this.musicBus.gain.setTargetAtTime(MOODS.menu.music, this.ctx.currentTime, 0.01);
   }
 
   // The music gets faster with every goal.

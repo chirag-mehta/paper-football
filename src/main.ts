@@ -228,14 +228,16 @@ const patienceWith = (team: Team) => (isNew(team) ? LESSON.newcomer : LESSON.stu
 const cover = { ink: notebook.ink, y: COVER_Y };
 teamPencils[1].surface = teamPencils[2].surface = cover;
 football.group.position.y = COVER_Y + 0.02;
-const intro = new Intro({ pencil, finger: fingers[1], notebook, ruler, sparks, sound, view }, () => {
+const intro = new Intro({ pencil, finger: fingers[1], notebook, ruler, sparks, sound, view, coach, onGlass }, () => {
   goTo("menu");
+  renderer.domElement.style.cursor = "";
   menu.hidden = false;
   player1Input.focus();
 });
 scene.add(intro.ball.group);
+renderer.domElement.style.cursor = "pointer"; // a click does something, anywhere
 const practice = new Practice(pencil, teamPencils, football);
-for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => intro.finish());
+for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => intro.click());
 [player1Input.value, player2Input.value] = Object.values(loadNames());
 
 // Against the computer, or against a friend? The second line of the label changes with it.
@@ -1136,7 +1138,8 @@ resetQuestion.querySelector("#start-over")!.addEventListener("click", startOver)
 resetQuestion.querySelector("#keep-playing")!.addEventListener("click", () => resetQuestion.close());
 
 // --- Sound: it can only start once somebody clicks or types ---
-for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => sound.wake());
+sound.prepare();
+for (const event of ["pointerdown", "pointerup", "keydown"]) window.addEventListener(event, () => sound.wake());
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
 function showSound() {
   soundButton.classList.toggle("off", sound.muted);
@@ -1236,6 +1239,24 @@ if (saved) {
 }
 sessionStorage.removeItem(SKIP_INTRO);
 
+// The first time something is drawn, the graphics card has to get ready for it, and the picture
+// freezes. So draw everything once, before anything moves. Nobody sees it: the real picture is
+// drawn over it straight away.
+function warmUp() {
+  const changed: [THREE.Object3D, boolean, boolean][] = [];
+  scene.traverse((thing) => {
+    changed.push([thing, thing.visible, thing.frustumCulled]);
+    thing.visible = true;
+    thing.frustumCulled = false;
+  });
+  renderer.render(scene, view.camera);
+  for (const [thing, visible, culled] of changed) {
+    thing.visible = visible;
+    thing.frustumCulled = culled;
+  }
+}
+
+let frames = 0;
 let lastTime = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -1243,5 +1264,6 @@ renderer.setAnimationLoop(() => {
   lastTime = now;
 
   update(dt);
+  if (++frames === 2) warmUp(); // once there is something to look at
   renderer.render(scene, view.camera);
 });

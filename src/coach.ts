@@ -13,6 +13,7 @@ export const LESSON = {
   learned: 3, // kicks, until you know how it works
 };
 const KICK = { grab: 0.55, pull: [0.75, 1.6], letGo: 2.2, gone: 2.6, again: 3.8 }; // seconds
+const TAP = { down: 0.7, up: 1, again: 1.7 };
 const PLACE = { lift: 0.4, carry: [0.6, 1.5], click: 1.7, gone: 2.3, again: 3.4 };
 
 const between = (time: number, from: number, to: number) => easeInOut(Math.min(Math.max((time - from) / (to - from), 0), 1));
@@ -61,6 +62,14 @@ export class Coach {
     this.box.classList.toggle("here", t < PLACE.gone);
     this.box.classList.toggle("holding", t > PLACE.click && t < PLACE.click + 0.25);
     return { carried: between(t, PLACE.carry[0], PLACE.carry[1]), carrying: t > PLACE.lift && t < PLACE.gone };
+  }
+
+  // Click here: the hand taps, again and again.
+  tap(dt: number) {
+    this.time += dt;
+    const t = this.time % TAP.again;
+    this.box.classList.add("here");
+    this.box.classList.toggle("holding", !this.still && t > TAP.down && t < TAP.up);
   }
 
   // Put the tip of the drawn finger here, in the page's pixels.
