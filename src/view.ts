@@ -49,6 +49,15 @@ export class View {
     this.moveTo(null);
   }
 
+  // Where the mouse is, on an imaginary sheet of glass this high above the desk.
+  onGlass(mouse: THREE.Vector2, height: number) {
+    this.ray.setFromCamera(mouse, this.camera);
+    this.glass.constant = -height;
+    return this.ray.ray.intersectPlane(this.glass, new THREE.Vector3());
+  }
+  private ray = new THREE.Raycaster();
+  private glass = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
   // Page directions as seen on screen: x to the right, z towards us.
   onScreen(x: number, y: number, z: number) {
     const { from, to } = this.pose;

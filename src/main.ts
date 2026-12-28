@@ -9,7 +9,7 @@ import { BALL_RADIUS, Football } from "./objects/football";
 import { Guide, TEAM_COLORS, benchSpot } from "./objects/guide";
 import { COVER_SCALE, COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { PAGE_HEIGHT, PAGE_WIDTH, Paper } from "./objects/paper";
-import { Pencil } from "./objects/pencil";
+import { LENGTH as PENCIL_LENGTH, Pencil } from "./objects/pencil";
 import { Ruler } from "./objects/ruler";
 import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
@@ -37,7 +37,6 @@ const FLICK = {
   build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
   slips: [27, 10], // how far the pencil can lean before it slips, in degrees: barely pressed, and fully pressed
   surprise: 0.12, // how much that varies, so you never know exactly when. 0 = always the same
-  drag: 0.16, // how far to drag for the biggest lean, as a part of the window's height
   farthest: 24, // the biggest lean your hand can ask for, in degrees
   hand: 200, // how tightly the pencil follows your hand
   sway: 15, // how quickly it stops swaying. Lower = wobblier
@@ -496,10 +495,14 @@ function updateAiming(dt: number) {
   // Where your hand wants the pencil: straight up, or leaning the way you drag.
   const wanted = new THREE.Vector2();
   if (grabbed && mouse) {
-    const right = ((mouse.x - grabbed.x) / 2) * view.camera.aspect;
-    const down = (grabbed.y - mouse.y) / 2;
-    const across = view.onScreen(right, 0, down).multiplyScalar(FLICK.farthest / FLICK.drag);
-    wanted.set(across.x, across.z).clampLength(0, FLICK.farthest);
+    // Your hand moves at the height of the pencil's top, so the pencil stays right under the mouse.
+    const from = view.onGlass(grabbed, PAGE_Y + PENCIL_LENGTH);
+    const to = view.onGlass(mouse, PAGE_Y + PENCIL_LENGTH);
+    if (from && to) {
+      wanted.set(to.x - from.x, to.z - from.z);
+      const reach = Math.min(wanted.length() / PENCIL_LENGTH, 1);
+      wanted.setLength(Math.min(THREE.MathUtils.radToDeg(Math.asin(reach)), FLICK.farthest));
+    }
   }
 
   // A kick-off goes backwards, so the pencil may only lean forwards. Waiting, it nods that way to show you.

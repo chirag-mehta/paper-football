@@ -4,7 +4,7 @@ import { type Ink, PAGE_WIDTH } from "./paper";
 
 // A pencil that works through a list of jobs: draw this, rub that out, wait.
 
-const LENGTH = 2.8;
+export const LENGTH = 2.8;
 const RADIUS = 0.17;
 
 type Point = { x: number; z: number };
