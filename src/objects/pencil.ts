@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Goal } from "../drawings";
 import { type Ink, PAGE_WIDTH } from "./paper";
 
 // A pencil that works through a list of jobs: draw this, rub that out, wait.
@@ -140,6 +141,13 @@ export class Pencil {
     for (const stroke of path.split(/(?=M)/)) {
       this.jobs.push({ kind: "draw", points: toPoints(stroke, x, z, scale), speed, width, dashed });
     }
+  }
+
+  // A goal: a firm frame, a light net, and two heavy posts.
+  drawGoal({ frame, net, posts }: Goal, speed: number) {
+    this.draw(frame, { speed, width: 0.055 });
+    this.draw(net, { speed: speed * 2, width: 0.036 });
+    this.draw(posts, { speed, width: 0.13 });
   }
 
   // Scrub back and forth over a rectangle.

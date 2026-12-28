@@ -1,4 +1,4 @@
-import { playerMark } from "./drawings";
+import { drawGoal, playerMark } from "./drawings";
 import type { Football } from "./objects/football";
 import { COVER_SCALE } from "./objects/notebook";
 import type { Pencil } from "./objects/pencil";
@@ -87,10 +87,8 @@ export class Practice {
     ball.rubOut();
 
     pencil.rubOut(PLACE.x, PLACE.z, PLACE.width, PLACE.height, 1.1, 55);
-    const { x, depth, half } = GOAL;
-    pencil.draw(`M${x * side} ${-half} L${(x + depth) * side} ${-half} L${(x + depth) * side} ${half} L${x * side} ${half}`, {
-      x: PLACE.x, z: PLACE.z, speed: 14, width: 0.07,
-    });
+    const goalLine = at({ x: GOAL.x, z: 0 });
+    pencil.drawGoal(drawGoal(goalLine.x, goalLine.z, GOAL.half * 2, GOAL.depth, side > 0 ? "right" : "left"), 14);
     pencil.rest();
     pencil.run(() => {
       const draw = (t: Team, spots: Point[]) => {

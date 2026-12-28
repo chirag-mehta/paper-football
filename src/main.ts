@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
-import { PITCH, playerMark } from "./drawings";
+import { GOALS, PITCH, playerMark } from "./drawings";
 import { Intro } from "./intro";
 import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
@@ -222,6 +222,7 @@ function startOpening() {
   pencil.wait(OPENING.pencil - 0.45);
   pencil.run(() => (pencil.surface = { ink: page.ink, y: PAGE_Y + 0.01 }));
   pencil.draw(PITCH, { speed: PITCH_DRAWING_SPEED, width: 0.06 });
+  for (const goal of GOALS) pencil.drawGoal(goal, PITCH_DRAWING_SPEED);
   pencil.run(startPlacing);
   pencil.leave();
 

@@ -31,20 +31,52 @@ export const letterWidth = (character: string) => LETTERS[character][1];
 export const wordWidth = (word: string) =>
   [...word].reduce((sum, character) => sum + letterWidth(character), 0);
 
-// --- The pitch, with a goal at the top and the bottom ---
+// --- The pitch and its goals ---
 const w = PITCH_WIDTH / 2;
 const h = PITCH_HEIGHT / 2;
 const boxX = BOX_WIDTH / 2;
 const boxZ = h - BOX_DEPTH;
-const goal = GOAL_WIDTH / 2;
+
+// A goal seen from above. The frame is wide at the goal line, and the net pulls in behind it.
+// x and z are the middle of the goal line, and back is the way the net goes: up, down, left or right.
+export type Goal = { frame: string; net: string; posts: string };
+export function drawGoal(x: number, z: number, width: number, depth: number, back: "up" | "down" | "left" | "right"): Goal {
+  const away = back === "up" || back === "left" ? -1 : 1;
+  const flat = back === "up" || back === "down";
+  // across: from -1 (one post) to 1 (the other). behind: from 0 (goal line) to 1 (back of the net).
+  const at = (across: number, behind: number) => {
+    const along = (across * width * (1 - 0.14 * behind)) / 2;
+    const deep = behind * depth * away;
+    const spot = flat ? [x + along, z + deep] : [x + deep, z + along];
+    return spot.map((n) => n.toFixed(3)).join(" ");
+  };
+
+  // The net is one long zigzag, row after row. Each row mirrors the last, which makes diamonds.
+  const rows = 4;
+  const steps = 2 * Math.round((width / depth) * rows * 0.4);
+  let net = `M${at(-1, 0)}`;
+  for (let row = 0; row < rows; row++) {
+    for (let i = 0; i <= steps; i++) {
+      const across = (row % 2 === 0 ? 1 : -1) * ((2 * i) / steps - 1);
+      net += ` L${at(across, (row + ((i + row) % 2)) / rows)}`;
+    }
+  }
+  return {
+    frame: `M${at(-1, 0)} L${at(-1, 1)} L${at(1, 1)} L${at(1, 0)}`,
+    net,
+    posts: [-1, 1].map((post) => `M${at(post, -0.06)} L${at(post, 0.1)}`).join(" "),
+  };
+}
+export const GOALS = [
+  drawGoal(0, -h, GOAL_WIDTH, 0.72, "up"),
+  drawGoal(0, h, GOAL_WIDTH, 0.72, "down"),
+];
 
 export const PITCH =
   box(-w, -h, PITCH_WIDTH, PITCH_HEIGHT) +
   `M${-w} 0 L${w} 0` + circle(0, 0, CENTRE_RADIUS) +
   `M${-boxX} ${-h} L${-boxX} ${-boxZ} L${boxX} ${-boxZ} L${boxX} ${-h}` +
-  `M${-goal} ${-h} L${-goal} ${-h - 0.5} L${goal} ${-h - 0.5} L${goal} ${-h}` +
-  `M${-boxX} ${h} L${-boxX} ${boxZ} L${boxX} ${boxZ} L${boxX} ${h}` +
-  `M${-goal} ${h} L${-goal} ${h + 0.5} L${goal} ${h + 0.5} L${goal} ${h}`;
+  `M${-boxX} ${h} L${-boxX} ${boxZ} L${boxX} ${boxZ} L${boxX} ${h}`;
 
 // --- Players: team 1 is a circle, team 2 is a cross. Drawn twice to look scribbled. ---
 // sideways: for a keeper whose goal is on the left or the right.
