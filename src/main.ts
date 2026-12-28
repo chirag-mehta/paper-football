@@ -11,7 +11,7 @@ import { Planes } from "./objects/planes";
 import { Ruler } from "./objects/ruler";
 import { Scoreboard } from "./objects/scoreboard";
 import {
-  type Ball, FIRST_KICK, KEEPERS, ORDER, type Player, type Point, type Shot, type Team,
+  type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, ORDER, type Player, type Point, type Shot, type Team,
   kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
 } from "./rules";
 import { View, easeInOut } from "./view";
@@ -114,7 +114,7 @@ scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model, fingers[1].m
 
 // --- Game state: the facts about the current game ---
 const game = {
-  screen: "menu" as "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal",
+  screen: "menu" as "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal" | "won",
   time: 0, // seconds since this screen began
   names: { 1: "", 2: "" } as Record<Team, string>,
   score: { 1: 0, 2: 0 } as Record<Team, number>,
@@ -467,8 +467,34 @@ function updateGoal() {
   page.shots.clear(); // a clean page for the next kick-off
   page.shots.material.opacity = 1;
   goalText.hidden = true;
-  giveBall(game.ball, "Kick off!");
+  const winner = ([1, 2] as Team[]).find((team) => game.score[team] >= GOALS_TO_WIN);
+  if (winner) showWinner(winner);
+  else giveBall(game.ball, "Kick off!");
 }
+
+// --- The end of the match ---
+const result = document.querySelector<HTMLDivElement>("#result")!;
+
+function showWinner(winner: Team) {
+  goTo("won");
+  announceTurn(winner, "Full time");
+  for (const team of [1, 2] as Team[]) teamPencils[team].rest();
+  const title = result.querySelector("h2")!;
+  title.textContent = `${game.names[winner]} wins!`;
+  title.className = `team${winner}`;
+  result.querySelector("p")!.textContent = `${game.score[winner]} to ${game.score[otherTeam(winner)]}`;
+  result.hidden = false;
+  result.querySelector("button")!.focus();
+}
+
+// Same players in the same places. Whoever lost kicks off, which game.ball already says.
+document.querySelector("#rematch")!.addEventListener("click", () => {
+  result.hidden = true;
+  game.score = { 1: 0, 2: 0 };
+  showScore();
+  giveBall(game.ball, "Kick off!");
+});
+document.querySelector("#new-game")!.addEventListener("click", () => location.reload());
 
 // --- What happens on each screen, every frame ---
 function updateMenu() {
@@ -500,7 +526,7 @@ function update(dt: number) {
   else if (game.screen === "placing") updatePlacing();
   else if (game.screen === "aiming") updateAiming(dt);
   else if (game.screen === "shooting") updateShooting();
-  else updateGoal();
+  else if (game.screen === "goal") updateGoal();
 
   view.update(dt);
   scoreboard.fade(Boolean(scoreText.hidden), dt);

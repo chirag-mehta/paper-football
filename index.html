@@ -80,6 +80,22 @@
       #score .team1 { color: #2f66c4; }
       #score .team2 { color: #d2402f; }
       #score b { font-weight: 400; }
+      #result {
+        position: fixed; left: 50%; top: 50%; translate: -50% -50%; rotate: -1.5deg;
+        padding: 22px 44px 28px; text-align: center; background: #fbf5e6; color: #3a383f;
+        box-shadow: 4px 8px 20px rgb(0 0 0 / 0.3); animation: pop 350ms var(--ease-out);
+      }
+      #result h2 { margin: 0; font-size: 64px; font-weight: 400; line-height: 1.1; white-space: nowrap; }
+      #result p { margin: 0 0 18px; font-size: 34px; }
+      #result .team1 { color: #2f66c4; }
+      #result .team2 { color: #d2402f; }
+      #result button {
+        margin: 0 6px; padding: 5px 22px 8px; border: 2.5px solid #3a383f; border-radius: 6px;
+        background: none; color: inherit; font: inherit; font-size: 26px; cursor: pointer;
+        transition: transform 140ms var(--ease-out);
+      }
+      #result #rematch { background: #ffd84d; }
+      #result button:active { transform: scale(0.97); }
       #goal {
         position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none;
         font-size: min(15vw, 26vh); line-height: 1; rotate: -6deg;
@@ -104,7 +120,7 @@
       }
       #hint:empty { display: none; }
       @media (prefers-reduced-motion: reduce) {
-        #menu > :not(h1), #hud, #turn span, #score, #goal { animation: none; }
+        #menu > :not(h1), #hud, #turn span, #score, #goal, #result { animation: none; }
       }
     </style>
   </head>
@@ -123,6 +139,12 @@
     </div>
 
     <div id="score" hidden></div>
+    <div id="result" hidden>
+      <h2></h2>
+      <p></p>
+      <button id="rematch">Rematch</button>
+      <button id="new-game">New game</button>
+    </div>
     <div id="goal" hidden>GOAL!</div>
 
     <script type="module" src="/src/main.ts"></script>

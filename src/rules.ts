@@ -45,6 +45,7 @@ export function whyNot(x: number, z: number, players: Player[]): string | null {
 
 // --- Shooting ---
 export const FIRST_KICK: Team = 1;
+export const GOALS_TO_WIN = 5;
 export const otherTeam = (team: Team): Team => (team === 1 ? 2 : 1);
 
 export type Point = { x: number; z: number };

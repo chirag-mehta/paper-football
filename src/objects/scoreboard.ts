@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Team } from "../rules";
+import { GOALS_TO_WIN, type Team } from "../rules";
 import { TEAM_COLORS } from "./guide";
 
 // A paper note, stuck inside the cover, where the score is kept.
@@ -47,7 +47,7 @@ export class Scoreboard {
     ctx.fillStyle = "#3a383f";
     ctx.textAlign = "center";
     ctx.font = '0.42px "Patrick Hand"';
-    ctx.fillText("Score", WIDTH / 2, 0.52);
+    ctx.fillText(`First to ${GOALS_TO_WIN}`, WIDTH / 2, 0.52);
 
     ctx.strokeStyle = "rgba(84,132,190,0.5)";
     ctx.lineWidth = 0.015;
