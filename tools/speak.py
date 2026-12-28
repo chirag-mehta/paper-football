@@ -24,8 +24,8 @@ VOICE_SAYS = (
 )
 # How each mood is played.
 MOODS = {
-    "hush": "hushed, almost whispering into the microphone, tense",
-    "warm": "warm and welcoming",
+    "drama": "live commentator building the drama, loud and clear, voice rising",
+    "warm": "warm and welcoming, in full voice",
     "bright": "pleased, bright",
     "amused": "amused, trying not to laugh",
     "tense": "urgent, leaning forward, voice rising",

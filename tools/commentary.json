@@ -51,7 +51,7 @@
   ]
  },
  "decider": {
-  "mood": "hush",
+  "mood": "drama",
   "lines": [
    "Four goals each. The next one wins it.",
    "Next goal wins. I can hardly breathe.",
@@ -83,7 +83,7 @@
   ]
  },
  "matchPoint": {
-  "mood": "hush",
+  "mood": "drama",
   "lines": [
    "This could win it.",
    "This is it. This, right here.",
@@ -184,7 +184,7 @@
   ]
  },
  "waitChance": {
-  "mood": "hush",
+  "mood": "drama",
   "lines": [
    "Oh, take care with this. Take care.",
    "Don't think too much. Just hit it.",

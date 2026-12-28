@@ -17,9 +17,10 @@ import soundfile
 
 RATE = 44100
 TEAMS = {"blue": ("Blue", "Red"), "red": ("Red", "Blue")}
-KEEN = {"excited", "wild", "gutted", "stunned", "tense"}  # moods where the liveliest take is the best one
+KEEN = {"drama", "excited", "wild", "gutted", "stunned", "tense"}  # moods where the liveliest take is the best one
+WHISPER = 0.4  # a commentator never whispers: at least this much of a take must be voice, not breath
 # How loud each mood is. Louder than life for the quiet ones, or the crowd would drown them.
-LOUDNESS = {"hush": 0.085, "warm": 0.1, "bright": 0.11, "amused": 0.11, "tense": 0.115, "gutted": 0.125, "stunned": 0.125, "excited": 0.135, "wild": 0.15}
+LOUDNESS = {"drama": 0.12, "warm": 0.1, "bright": 0.11, "amused": 0.11, "tense": 0.115, "gutted": 0.125, "stunned": 0.125, "excited": 0.135, "wild": 0.15}
 here = Path(__file__).parent
 
 
@@ -54,13 +55,16 @@ def trim(sound):
 
 
 def voice(sound):
-    """How high the voice is, and how much it moves."""
+    """How high the voice is, how much it moves, and how much of it is voice instead of breath."""
     slow = librosa.resample(sound, orig_sr=RATE, target_sr=16000)
     pitch, voiced, _ = librosa.pyin(slow, fmin=60, fmax=700, sr=16000, frame_length=1024, hop_length=256)
+    level = librosa.feature.rms(y=slow, frame_length=1024, hop_length=256)[0]
+    speaking = level > level.max() * 0.08
     pitch = pitch[voiced]
     if len(pitch) < 4:
-        return 0.0, 0.0
-    return float(np.median(pitch)), float(np.std(12 * np.log2(pitch / np.median(pitch))))
+        return 0.0, 0.0, 0.0
+    full = float(np.sum(voiced & speaking) / np.sum(speaking))
+    return float(np.median(pitch)), float(np.std(12 * np.log2(pitch / np.median(pitch)))), full
 
 
 def said(line, who):
@@ -79,7 +83,9 @@ def best(job):
         seconds = len(sound) / RATE
         if not 0.03 * len(text) < seconds < 0.13 * len(text) + 2.6:
             continue  # rushed, or stuck on a word
-        high, lively = voice(sound)
+        high, lively, full = voice(sound)
+        if full < WHISPER:
+            continue
         clipped = float(np.mean(np.abs(sound) > 0.985))
         if clipped > 0.002:
             continue
