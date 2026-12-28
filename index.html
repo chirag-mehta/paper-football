@@ -6,11 +6,76 @@
     <title>Paper Football</title>
     <link rel="icon" href="data:," />
     <style>
-      body { margin: 0; overflow: hidden; }
+      :root {
+        --pencil: #3a383f;
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      body { margin: 0; overflow: hidden; background: #2c4f49; }
       canvas { display: block; }
+      [hidden] { display: none !important; }
+      body, input, button { font-family: "Patrick Hand", ui-rounded, sans-serif; color: var(--pencil); }
+
+      /* Sits on the notebook's label. --unit is one page unit, set in main.ts. */
+      #menu {
+        position: fixed; left: 50%; top: calc(50% + var(--unit) * -0.6);
+        width: calc(var(--unit) * 4.4); margin-left: calc(var(--unit) * -2.2);
+        display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--unit) * 0.25);
+        font-size: calc(var(--unit) * 0.46);
+      }
+      #menu h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      #menu label {
+        display: flex; align-items: baseline; gap: calc(var(--unit) * 0.2);
+        height: calc(var(--unit) * 0.72);
+        border-bottom: 2px solid rgb(84 132 190 / 0.6);
+      }
+      #menu label:focus-within { border-color: #c4452f; }
+      #menu span { white-space: nowrap; opacity: 0.75; font-size: 0.8em; }
+      #menu input {
+        flex: 1; min-width: 0; padding: 0; border: 0; outline: 0;
+        background: none; font-size: 1.1em;
+      }
+      #menu button {
+        justify-self: center; margin-top: calc(var(--unit) * 0.05);
+        padding: 0.1em 1.1em 0.15em; font-size: 1.1em; cursor: pointer;
+        background: #ffd84d; border: 2.5px solid var(--pencil);
+        border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
+        transition: transform 160ms var(--ease-out);
+      }
+      #menu button:focus-visible { outline: 3px solid #c4452f; outline-offset: 4px; }
+      #menu button:active { transform: scale(0.96); }
+      @media (hover: hover) and (pointer: fine) {
+        #menu button:hover { transform: rotate(-2deg) scale(1.04); }
+        #menu button:active { transform: scale(0.96); }
+      }
+
+      /* The form fades in, one row at a time. */
+      #menu > :not(h1) { animation: arrive 500ms var(--ease-out) 100ms backwards; }
+      #menu > :nth-child(3) { animation-delay: 160ms; }
+      #menu > :nth-child(4) { animation-delay: 220ms; }
+      @keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
+      #menu { transition: opacity 180ms var(--ease-out), visibility 180ms; }
+      #menu.leaving { opacity: 0; visibility: hidden; }
+
+      #names {
+        position: fixed; top: 20px; left: 0; right: 0; text-align: center;
+        font-size: 32px; color: #fbf5e6;
+        animation: arrive 400ms var(--ease-out);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #menu > :not(h1), #names { animation: none; }
+      }
     </style>
   </head>
   <body>
+    <form id="menu" autocomplete="off">
+      <h1>Paper Football</h1>
+      <label><span>Player 1</span><input id="player1" required maxlength="16" pattern=".*\S.*" title="Enter a name" autofocus /></label>
+      <label><span>Player 2</span><input id="player2" required maxlength="16" pattern=".*\S.*" title="Enter a name" /></label>
+      <button>Start</button>
+    </form>
+
+    <div id="names" hidden></div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
