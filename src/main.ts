@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
+import type { Level } from "./brain";
 import type { Moment } from "./commentary";
 import { GOALS, PITCH, playerMark } from "./drawings";
+import { Balance, FLICK, STUBBORN, onlyLean } from "./flick";
 import { Intro } from "./intro";
 import { lineUp } from "./lineup";
 import { Fans } from "./objects/crowd";
@@ -19,7 +21,8 @@ import {
   attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot, onTarget, openGoal,
 } from "./rules";
 import { Practice } from "./practice";
-import { type Match, forgetMatch, loadMatch, loadNames, saveMatch, saveNames } from "./save";
+import { Mind, Rival } from "./rival";
+import { type Match, forgetMatch, loadMatch, loadNames, loadOpponent, saveMatch, saveNames, saveOpponent } from "./save";
 import { SetPieces } from "./objects/setpieces";
 import { Sound } from "./sound";
 import { View, easeInOut } from "./view";
@@ -32,20 +35,10 @@ const OPENING = {
   fans: 1.25, // when the stands pop up, once the cover lies flat
   card: [1.3, 3.5], // when the two names come and go
 };
+const PONDER = { look: 0.4, sure: 0.35 }; // the computer placing a player: seconds over each idea, and over the last one
 const SETTLE = 0.45; // a moment for each new player, before the next one is placed
 const QUICK = { speed: 45, admire: 0.7 }; // placing everyone at once: page units per second, and a moment to look at them
 const PITCH_DRAWING_SPEED = 44; // page units per second
-const FLICK = {
-  build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
-  slips: [27, 10], // how far the pencil can lean before it slips, in degrees: barely pressed, and fully pressed
-  surprise: 0.12, // how much that varies, so you never know exactly when. 0 = always the same
-  farthest: 24, // the biggest lean your hand can ask for, in degrees
-  hand: 200, // how tightly the pencil follows your hand
-  sway: 15, // how quickly it stops swaying. Lower = wobblier
-  topple: 75, // how much pressing makes a leaning pencil want to fall further
-  shake: 1.4, // degrees it trembles when fully pressed
-  mark: 0.65, // how long a mark it leaves, in page units
-};
 const RULER = {
   wait: 0.5, // look at the mark first
   settle: 0.45, // the ruler arriving, and a moment to look along it
@@ -73,7 +66,6 @@ const FLIGHT = { // throws and corners go through the air
   corner: { height: 0.7, perUnit: 0.3, seconds: 0.6, perUnitSeconds: 0.11 },
 };
 const KICK_OFF = "Kick off! Play it back to your team";
-const STUBBORN = 2; // degrees: how far the pencil gives if you lean it the wrong way at a kick-off
 const GOAL_SECONDS = 3.4;
 const OLE = 3; // passes in a row before the crowd shouts at every one
 const PATIENCE = 12; // seconds before the crowd claps you on
@@ -161,6 +153,7 @@ const sound = new Sound();
 const game = {
   screen: "intro" as "intro" | "menu" | "opening" | "placing" | "aiming" | "shooting" | "goal" | "won",
   time: 0, // seconds since this screen began
+  level: null as Level | null, // how good the computer is, or null when two people play
   names: { 1: "", 2: "" } as Record<Team, string>,
   score: { 1: 0, 2: 0 } as Record<Team, number>,
   players: [] as Player[],
@@ -169,10 +162,7 @@ const game = {
   placed: null as (Point & { settling: boolean; time: number }) | null, // the player that was just drawn
   ball: kickOff(FIRST_KICK), // who has possession, and where
   grabbed: null as THREE.Vector2 | null, // where the mouse was when it grabbed the pencil, or null
-  pressure: 0, // from 0 to 1
-  luck: 1, // makes the pencil slip a little sooner or later each time
-  lean: new THREE.Vector2(), // how the pencil leans, in degrees across the page (x and z)
-  swing: new THREE.Vector2(), // how fast that is changing
+  pressing: false, // is a finger pushing on the pencil, yours or the computer's?
   passes: 0, // in a row, without losing the ball
   touched: 0, // when the pencil was last held, on this turn
   chance: 0, // how good a chance this is to score, from 0 to 1
@@ -182,6 +172,18 @@ const game = {
   shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "flying" | "arrived"; rolled: number; onTarget: boolean }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
+
+const balance = new Balance(); // of the pencil that is about to kick
+
+// --- The computer: it plays red, and you play blue ---
+const COMPUTER: Team = 2;
+let rival: { hand: Rival; mind: Mind } | null = null;
+const isComputer = (team: Team | undefined) => rival !== null && team === COMPUTER;
+
+function invite(level: Level | null) {
+  game.level = level;
+  rival = level && { hand: new Rival(level), mind: new Mind(level, COMPUTER) };
+}
 
 function goTo(screen: typeof game.screen) {
   game.screen = screen;
@@ -200,7 +202,7 @@ const menu = document.querySelector<HTMLFormElement>("#menu")!;
 const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-view.cutsOnly = fans.still = sparks.still = guide.still = setPieces.still = lessMotion.matches;
+balance.steady = view.cutsOnly = fans.still = sparks.still = guide.still = setPieces.still = lessMotion.matches;
 
 // First the intro, then the menu, where the pencils practise little moves under the label.
 const cover = { ink: notebook.ink, y: COVER_Y };
@@ -216,11 +218,31 @@ const practice = new Practice(pencil, teamPencils, football);
 for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => intro.finish());
 [player1Input.value, player2Input.value] = Object.values(loadNames());
 
+// Against the computer, or against a friend? The second line of the label changes with it.
+const choices = menu.elements as HTMLFormControlsCollection & { players: RadioNodeList; level: RadioNodeList };
+const levelRow = document.querySelector<HTMLElement>("#levels")!;
+function chooseOpponent() {
+  const alone = choices.players.value === "1";
+  levelRow.hidden = !alone;
+  player2Input.closest("label")!.hidden = alone;
+  player2Input.disabled = alone;
+}
+const lastOpponent = loadOpponent();
+choices.players.value = lastOpponent.computer ? "1" : "2";
+choices.level.value = lastOpponent.level;
+menu.addEventListener("change", chooseOpponent);
+chooseOpponent();
+
 menu.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page
   if (game.screen !== "menu") return;
-  game.names = { 1: player1Input.value.trim(), 2: player2Input.value.trim() };
-  saveNames(game.names);
+  const alone = choices.players.value === "1";
+  const level = choices.level.value as Level;
+  const names = { 1: player1Input.value.trim(), 2: player2Input.value.trim() };
+  saveNames(names);
+  saveOpponent({ computer: alone, level });
+  invite(alone ? level : null);
+  game.names = alone ? { ...names, 2: "Computer" } : names;
   startOpening(lessMotion.matches);
 });
 
@@ -306,26 +328,53 @@ function startTurn() {
 
   guide.showBench(game.turn, game.turn);
   quickButton.hidden = !team;
-  quickButton.querySelector("span")!.textContent = game.turn ? "Place the rest for us" : "Place them for us";
+  const us = rival ? "me" : "us";
+  quickButton.querySelector("span")!.textContent = `Place ${game.turn > (rival ? 1 : 0) ? "the rest" : "them"} for ${us}`;
 
   if (!team) {
     guide.finishPlacing();
-    startMatch("Kick off! Push the pencil away from you, and the ball shoots back to your team");
+    startMatch("Kick off! Push the pencil away from you, and the ball shoots back to your team"); // you always start
     return;
   }
 
   saveMatch(game);
   const number = ORDER.slice(0, game.turn).filter((t) => t === team).length;
   const total = ORDER.filter((t) => t === team).length;
-  announceTurn(team, `${game.names[team]}, place player ${number + 1} of ${total}`);
-  if (number === 0) hint.textContent = "Click where you want them on the pitch";
+  const who = isComputer(team) ? "Computer places" : rival ? "Place" : `${game.names[team]}, place`;
+  announceTurn(team, `${who} player ${number + 1} of ${total}`);
+  if (number === 0 && !isComputer(team)) hint.textContent = "Click where you want them on the pitch";
   const { x, z } = benchSpot(team, number);
   teamPencils[team].aim(x + 0.35, z);
+  if (isComputer(team)) ponder();
+}
+
+// The computer looks at a few spots, with its pencil above the page, before it settles on the best one.
+let pondering: { spots: Point[]; time: number } | null = null;
+async function ponder() {
+  const { turn, players } = game;
+  pondering = null;
+  renderer.domElement.style.cursor = "";
+  const spots = await rival!.mind.place(players, ORDER.slice(turn));
+  if (game.screen !== "placing" || game.filling !== null || game.turn !== turn) return; // too late
+  pondering = { spots: spots.reverse(), time: 0 };
+}
+
+function updatePondering(dt: number) {
+  if (!pondering) return;
+  const { spots } = pondering;
+  pondering.time += dt;
+  const looks = (spots.length - 1) * PONDER.look;
+  const spot = spots[Math.min(Math.floor(pondering.time / PONDER.look), spots.length - 1)];
+  teamPencils[COMPUTER].aim(spot.x, spot.z);
+  guide.preview({ ...spot, team: COMPUTER, allowed: true });
+  if (pondering.time < looks + PONDER.sure) return;
+  pondering = null;
+  putDown(spot);
 }
 
 // For anyone who can't wait to kick: both pencils place everyone who is left, at the same time.
 const quickButton = document.querySelector<HTMLButtonElement>("#quick")!;
-quickButton.addEventListener("click", () => {
+quickButton.addEventListener("click", async () => {
   if (game.screen !== "placing" || game.filling !== null) return;
   let done = game.turn + (game.placed?.settling ? 1 : 0); // someone may still be on their way
   game.placed = null;
@@ -335,7 +384,9 @@ quickButton.addEventListener("click", () => {
   renderer.domElement.style.cursor = "";
   announceTurn(ORDER[game.turn], "Here they come!");
   game.filling = ORDER.length - done;
-  for (const player of lineUp(game.players, ORDER.slice(done))) {
+  pondering = null;
+  const order = ORDER.slice(done);
+  for (const player of rival ? await rival.mind.everyone(game.players, order) : lineUp(game.players, order)) {
     addPlayer(player, QUICK.speed);
     teamPencils[player.team].run(() => {
       sparks.snap(player, player.team);
@@ -379,11 +430,8 @@ renderer.domElement.addEventListener("pointerup", (event) => {
 });
 renderer.domElement.addEventListener("pointerdown", (event) => {
   trackMouse(event);
-  if (event.button !== 0 || game.screen !== "aiming" || !overPencil()) return;
+  if (event.button !== 0 || game.screen !== "aiming" || isComputer(game.ball.team) || !overPencil()) return;
   game.grabbed = game.mouse!.clone();
-  game.creaked = 0;
-  sound.grab();
-  game.luck = 1 + (Math.random() - 0.5) * 2 * FLICK.surprise;
 });
 // Let go before the pencil slips, and nothing happens.
 for (const lifted of ["pointerup", "pointercancel", "blur"]) {
@@ -392,7 +440,11 @@ for (const lifted of ["pointerup", "pointercancel", "blur"]) {
 
 function placePlayer() {
   const spot = onPage(game.mouse);
-  if (game.filling !== null || game.placed?.settling || !spot || whyNot(spot.x, spot.z, game.players)) return;
+  if (game.filling !== null || game.placed?.settling || isComputer(ORDER[game.turn])) return;
+  if (spot && !whyNot(spot.x, spot.z, game.players)) putDown(spot);
+}
+
+function putDown(spot: Point) {
   addPlayer({ team: ORDER[game.turn], x: spot.x, z: spot.z, keeper: false });
   game.placed = { x: spot.x, z: spot.z, settling: true, time: 0 };
   guide.preview(null);
@@ -422,6 +474,7 @@ function settle(dt: number) {
 function updatePlacing(dt: number) {
   if (game.filling !== null) return updateFilling();
   if (game.placed?.settling) return settle(dt);
+  if (isComputer(ORDER[game.turn])) return updatePondering(dt);
   const spot = onPage(game.mouse);
   if (!spot) return;
   const { x, z } = spot;
@@ -475,38 +528,50 @@ function giveBall(ball: Ball, message: string) {
   game.ball = ball;
   saveMatch(game);
   game.grabbed = null;
-  game.pressure = 0;
-  game.lean.set(0, 0);
-  game.swing.set(0, 0);
+  game.pressing = false;
+  balance.reset();
   goTo("aiming");
   sound.setMood("playing");
   sparks.clearPaper();
   sing(team);
   game.touched = 0;
-  game.waveAt = Math.random() < WAVE_CHANCE ? 3.5 : Infinity;
+  const computer = isComputer(team);
+  game.waveAt = !computer && Math.random() < WAVE_CHANCE ? 3.5 : Infinity;
 
   const chance = openGoal(ball, game.players) >= CHANCE.gap;
   const winning = chance && game.score[team] === GOALS_TO_WIN - 1;
   game.chance = winning ? 1 : chance ? 0.7 : ball.restart === "corner" ? 0.35 : 0;
   setPieces.prepare(ball, chance);
   if (chance) sound.say(winning ? "winner" : "chance");
-  const name = game.names[team];
-  announceTurn(team, winning ? `${name}, this could win it!` : chance ? `${name}, a chance to score!` : `${name}'s turn`);
+  announceTurn(team, whoseTurn(team, chance, winning));
   hud.classList.toggle("chance", chance);
-  hint.textContent = message;
+  hint.textContent = computer && message === KICK_OFF ? "" : message;
   if (ball.restart === "corner") shout("Corner!", team);
   if (ball.restart === "throw-in") shout("Throw-in!", team);
   scoreText.hidden = false;
   hud.classList.add("kicking");
   teamPencils[otherTeam(team)].rest();
-  view.kick(ball);
+  if (computer) {
+    view.watch(ball);
+    rival!.hand.reset();
+    rival!.mind.kick(ball, game.players).then((ideas) => {
+      if (game.ball === ball && game.screen === "aiming") rival!.hand.decide(ideas, ball, chance);
+    });
+  } else view.kick(ball);
   football.place(ball);
   guide.kickOff(ball.restart === "kick-off" ? team : null);
 }
 
+function whoseTurn(team: Team, chance: boolean, winning: boolean) {
+  const name = game.names[team];
+  if (isComputer(team)) return winning ? "Computer could win it!" : chance ? "Computer has a chance!" : "Computer's turn";
+  if (rival) return winning ? "This could win it!" : chance ? "A chance to score!" : "Your turn";
+  return winning ? `${name}, this could win it!` : chance ? `${name}, a chance to score!` : `${name}'s turn`;
+}
+
 // Is the mouse on the pencil of whoever has the ball?
 function overPencil() {
-  if (!game.mouse) return false;
+  if (!game.mouse || isComputer(game.ball.team)) return false;
   const pencil = teamPencils[game.ball.team];
   if (pencil.busy) return false;
   const onScreen = (point: THREE.Vector3) => {
@@ -520,47 +585,43 @@ function overPencil() {
   return nearest.distanceTo(mouse) < window.innerHeight * 0.075;
 }
 
+// Where your hand wants the pencil: straight up, or leaning the way you drag.
+function handWants() {
+  const wanted = new THREE.Vector2();
+  const { grabbed, mouse } = game;
+  if (!grabbed || !mouse) return wanted;
+  // Your hand moves at the height of the pencil's top, so the pencil stays right under the mouse.
+  const from = view.onGlass(grabbed, PAGE_Y + PENCIL_LENGTH);
+  const to = view.onGlass(mouse, PAGE_Y + PENCIL_LENGTH);
+  if (!from || !to) return wanted;
+  wanted.set(to.x - from.x, to.z - from.z);
+  const reach = Math.min(wanted.length() / PENCIL_LENGTH, 1);
+  return wanted.setLength(Math.min(THREE.MathUtils.radToDeg(Math.asin(reach)), FLICK.farthest));
+}
+
 // You hold the top of the pencil and press. Lean it one way, and the tip wants to shoot out the other way.
 function updateAiming(dt: number) {
   const { team, x, z } = game.ball;
-  const { grabbed, mouse, lean, swing } = game;
-  game.pressure = THREE.MathUtils.clamp(game.pressure + (grabbed ? dt / FLICK.build : -dt / 0.15), 0, 1);
-
-  // Where your hand wants the pencil: straight up, or leaning the way you drag.
-  const wanted = new THREE.Vector2();
-  if (grabbed && mouse) {
-    // Your hand moves at the height of the pencil's top, so the pencil stays right under the mouse.
-    const from = view.onGlass(grabbed, PAGE_Y + PENCIL_LENGTH);
-    const to = view.onGlass(mouse, PAGE_Y + PENCIL_LENGTH);
-    if (from && to) {
-      wanted.set(to.x - from.x, to.z - from.z);
-      const reach = Math.min(wanted.length() / PENCIL_LENGTH, 1);
-      wanted.setLength(Math.min(THREE.MathUtils.radToDeg(Math.asin(reach)), FLICK.farthest));
-    }
+  const pencil = teamPencils[team];
+  const computer = isComputer(team);
+  const { wanted, pressing } = computer
+    ? rival!.hand.update(pencil.busy ? 0 : dt)
+    : { wanted: handWants(), pressing: game.grabbed !== null };
+  if (pressing && !game.pressing) {
+    balance.hold();
+    game.creaked = 0;
+    sound.grab();
   }
+  game.pressing = pressing;
 
-  // A kick-off goes backwards, so the pencil may only lean forwards. Waiting, it nods that way to show you.
-  const forward = game.ball.restart === "kick-off" ? Math.sign(attackingEnd(team)) : 0;
-  if (forward && !grabbed) wanted.y = forward * (lessMotion.matches ? 6 : 6 + 5 * Math.sin(game.time * 3));
+  // At a kick-off, a pencil that waits nods the way it may lean, to show you.
+  const forward = onlyLean(game.ball);
+  if (forward && !pressing && !computer) wanted.y = forward * (lessMotion.matches ? 6 : 6 + 5 * Math.sin(game.time * 3));
   guide.refuse(forward ? THREE.MathUtils.clamp((-wanted.y * forward - STUBBORN) / 8, 0, 1) : 0);
-
-  // The pencil follows like it is on a spring, and pressing makes it want to fall over.
-  // Small steps, so that it behaves the same on slow and fast screens.
-  const steps = Math.ceil(dt * 240);
-  for (let i = 0; i < steps; i++) {
-    const step = dt / steps;
-    swing.addScaledVector(wanted.clone().sub(lean), FLICK.hand * step);
-    swing.addScaledVector(lean, FLICK.topple * game.pressure * step);
-    swing.multiplyScalar(1 - FLICK.sway * step);
-    lean.addScaledVector(swing, step);
-    if (forward && lean.y * forward < -STUBBORN) {
-      lean.y = -STUBBORN * forward;
-      swing.y = 0;
-    }
-  }
+  balance.update(wanted, pressing, forward, dt);
 
   // Take your time, and the crowd entertains itself. Take longer, and it claps you on.
-  if (grabbed) {
+  if (pressing) {
     game.touched = game.time;
     game.waveAt = Infinity;
   }
@@ -572,53 +633,39 @@ function updateAiming(dt: number) {
   const corner = game.ball.restart === "corner"; // everyone claps along to a corner
   const waited = game.time - game.touched;
   if (waited > PATIENCE && waited - dt <= PATIENCE) sound.say("waiting");
-  sound.clap(!grabbed && (corner || waited > PATIENCE));
+  sound.clap(!pressing && (corner || waited > PATIENCE));
 
-  const leaning = lean.clone().add(tremble(game.pressure));
-  const angle = leaning.length();
-  const limit = THREE.MathUtils.lerp(FLICK.slips[0], FLICK.slips[1], game.pressure) * game.luck;
-  const near = Math.min(angle / limit, 1);
-  feelTension(Math.max(game.pressure * (0.35 + 0.65 * near), game.chance * CHANCE.nerves));
-  sound.heart = game.chance * (0.35 + 0.65 * game.pressure);
-  view.push = THREE.MathUtils.damp(view.push, game.pressure * (0.5 + game.chance * 0.5), 6, dt);
-  if (grabbed && angle > game.creaked + 2.5) {
+  const { angle, away, pressure } = balance;
+  const near = Math.min(angle / balance.limit, 1);
+  feelTension(Math.max(pressure * (0.35 + 0.65 * near), game.chance * CHANCE.nerves));
+  sound.heart = game.chance * (0.35 + 0.65 * pressure);
+  view.push = THREE.MathUtils.damp(view.push, pressure * (0.5 + game.chance * 0.5), 6, dt);
+  if (pressing && angle > game.creaked + 2.5) {
     game.creaked = angle;
     sound.creak(near);
   }
 
-  const pencil = teamPencils[team];
   const tilt = THREE.MathUtils.degToRad(angle);
-  const away = leaning.clone().normalize();
   pencil.hold(x, z, new THREE.Vector3(away.x * Math.sin(tilt), Math.cos(tilt), away.y * Math.sin(tilt)));
   if (!pencil.busy) {
     const spot = pencil.top;
-    if (!grabbed) spot.y += 0.22 + Math.sin(game.time * 3) * 0.05; // hovering, ready to press
+    if (!pressing) spot.y += 0.22 + Math.sin(game.time * 3) * 0.05; // hovering, ready to press
     const left = goalOnTheRight(game.ball); // never cover the goal with your hand
-    fingers[team].press(spot, view.onScreen(left ? -0.8 : 0.8, 0, 0.6), game.pressure, left);
+    const side = computer ? -1 : 1; // the computer sits across the table
+    fingers[team].press(spot, view.onScreen((left ? -0.8 : 0.8) * side, 0, 0.6 * side), pressure, left);
   }
-  renderer.domElement.style.cursor = grabbed ? "grabbing" : overPencil() ? "grab" : "";
+  renderer.domElement.style.cursor = game.grabbed ? "grabbing" : overPencil() ? "grab" : "";
 
-  // It slips exactly opposite to the way it leans at that moment. There is no hidden luck in that.
-  const direction = { x: -away.x, z: -away.y };
-  if (!grabbed || angle <= limit) return;
+  const { direction } = balance;
+  if (!pressing || !balance.slips) return;
   if (mayKick(game.ball, direction)) flick(direction);
-  else if (!forward) hint.textContent = "Aim onto the pitch";
+  else if (!forward && !computer) hint.textContent = "Aim onto the pitch";
 }
 
 // From the edge of the pitch we look across the box, so the goal is on one side.
 function goalOnTheRight({ team, restart, x }: Ball) {
   if (restart !== "corner" && restart !== "throw-in") return false;
   return x * attackingEnd(team) < 0;
-}
-
-// Your hand trembles more as you press harder.
-function tremble(pressure: number) {
-  if (lessMotion.matches) return new THREE.Vector2();
-  const t = game.time;
-  return new THREE.Vector2(
-    Math.sin(t * 61) * 0.6 + Math.sin(t * 23 + 1) * 0.4,
-    Math.sin(t * 53 + 2) * 0.6 + Math.sin(t * 29) * 0.4,
-  ).multiplyScalar(FLICK.shake * pressure ** 2);
 }
 
 // Everyone holds their breath: the crowd rises, the music sinks and the edges go dark.
@@ -675,8 +722,9 @@ function saveShot({ result }: Shot) {
 }
 
 // Carry on from a saved match, without the intro.
-function resume({ names, score, players, ball }: Match) {
+function resume({ level, names, score, players, ball }: Match) {
   intro.finish();
+  invite(level);
   game.names = names;
   game.score = score;
   startOpening(true);
@@ -741,7 +789,8 @@ function updateShooting(dt: number) {
     const toGoal = Math.abs(attackingEnd(game.ball.team) - at.z);
     const suspense = shot.onTarget ? THREE.MathUtils.clamp(1 - (toGoal - 0.5) / (CHANCE.slowFrom - 0.5), 0, 1) : 0;
     if (shot.onTarget) {
-      view.chase(at, direction);
+      if (isComputer(game.ball.team)) view.watch({ ...game.ball, ...at }, true); // stay in our own seat, and see it coming
+      else view.chase(at, direction);
       feelTension(0.25 + suspense * 0.6);
       sound.heart = 0.3 + suspense * 0.7;
     }
@@ -835,7 +884,7 @@ function finishShot({ result }: Shot) {
   const { scorer } = result;
   game.score[scorer]++;
   showScore();
-  announceTurn(scorer, `${game.names[scorer]} scores!`);
+  announceTurn(scorer, rival && scorer !== COMPUTER ? "You score!" : `${game.names[scorer]} scores!`);
   goalText.className = `team${scorer}`;
   goalText.hidden = false;
   game.ball = kickOff(otherTeam(scorer));
@@ -886,7 +935,7 @@ function describe({ team, restart, noGoal }: Ball) {
   if (restart === "throw-in") return "Throw-in. You can't score straight from it";
   if (restart === "corner") return "Corner!";
   if (restart === "goal kick") return "Goal kick";
-  return team === game.ball.team ? "Nice pass!" : `${game.names[team]} wins the ball!`;
+  return team === game.ball.team ? "Nice pass!" : rival && team !== COMPUTER ? "You win the ball!" : `${game.names[team]} wins the ball!`;
 }
 
 function showScore() {
@@ -934,7 +983,7 @@ function showWinner(winner: Team) {
   announceTurn(winner, "Full time");
   for (const team of [1, 2] as Team[]) teamPencils[team].rest();
   const title = result.querySelector("h2")!;
-  title.textContent = `${game.names[winner]} wins!`;
+  title.textContent = !rival ? `${game.names[winner]} wins!` : isComputer(winner) ? "Computer wins!" : "You win!";
   title.className = `team${winner}`;
   result.querySelector("p")!.textContent = `${game.score[winner]} to ${game.score[otherTeam(winner)]}`;
   result.hidden = false;

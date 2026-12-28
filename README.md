@@ -1,6 +1,6 @@
 # Paper Football
 
-The football game you played in the back of a school notebook, in 3D. Two players, one mouse, first to 5 goals.
+The football game you played in the back of a school notebook, in 3D. Play a friend with one mouse, or the computer (easy, challenging or impossible). First to 5 goals.
 
 **[Play it here](https://paper-football-eta.vercel.app)** (on a computer, with the sound on)
 
@@ -39,8 +39,9 @@ Built with Three.js, TypeScript and Vite, without a game engine.
 | --- | --- |
 | `src/main.ts` | The game, turn by turn |
 | `src/rules.ts` | The rules, with no drawing in them |
+| `src/brain.ts`, `src/rival.ts` | The computer: how it thinks, and how it holds the pencil |
 | `src/objects/` | Everything on the desk: paper, pencils, ball, crowd |
 | `src/sound.ts` | The sounds, and when they play |
-| `tools/` | How the crowd and the commentary were made |
+| `tools/` | How the crowd and the commentary were made, and a league where the computer plays itself |
 
 The crowd is real and the commentator is not: see the [sound credits](public/sounds/CREDITS.md).

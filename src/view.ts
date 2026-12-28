@@ -24,6 +24,8 @@ const KICK_OFF = { behind: 9.9, above: 9.8 };
 
 // Corners and throw-ins: closer to the touchline, looking along it into the box.
 const FROM_EDGE = { behind: 6.4, above: 6.6 };
+// Somebody across the table has the ball: stay on our own side, and look up the page at them.
+const ACROSS = { angle: 50, near: 9.6, close: 6.8, perUnit: 0.62, towardsUs: 0.4 };
 // Following a shot at goal: low, just behind the ball.
 const CHASE = { behind: 5, above: 3.5, ahead: 2.2, glide: 3.2 };
 const JOLT_SECONDS = 0.32;
@@ -43,6 +45,7 @@ export class View {
   cutsOnly = false; // for people who prefer less motion
   private ball: Ball | null = null; // whose shoulder we look over, or null for the whole pitch
   private pose: Pose = { from: new THREE.Vector3(), to: new THREE.Vector3() };
+  private across = 0; // or, when we watch them from the other side of the table, how far away we are
   private cutting = false;
   private chasing: { ball: Point; direction: Point } | null = null;
   private jolted = { x: 0, z: 0, size: 0, time: 1 };
@@ -52,6 +55,12 @@ export class View {
   // Look over the shoulder of whoever has the ball, at the goal they attack.
   kick(ball: Ball) {
     this.moveTo({ ...ball });
+  }
+
+  // Watch the other side play, from where we sit. Call it again to follow the ball.
+  // close: lean in, because it is coming at our goal.
+  watch(ball: Ball, close = false) {
+    this.moveTo({ ...ball }, close ? ACROSS.close : ACROSS.near);
   }
 
   wholePitch() {
@@ -122,8 +131,9 @@ export class View {
   }
 
   // Glide if we stay facing roughly the same way. Otherwise cut, because swinging round makes you dizzy.
-  private moveTo(ball: Ball | null) {
+  private moveTo(ball: Ball | null, across = 0) {
     this.ball = ball;
+    this.across = across;
     this.chasing = null;
     this.push = 0;
     this.cutIfTurning();
@@ -144,7 +154,8 @@ export class View {
         to: new THREE.Vector3(ball.x + direction.x * CHASE.ahead, 0, ball.z + direction.z * CHASE.ahead),
       };
     }
-    return this.ball ? this.behind(this.ball) : this.above();
+    if (!this.ball) return this.above();
+    return this.across ? this.facing(this.ball) : this.behind(this.ball);
   }
 
   private above(): Pose {
@@ -160,6 +171,17 @@ export class View {
       to.lerpVectors(new THREE.Vector3(LOW.x, 0, LOW.lookZ), to, this.risen);
     }
     return { from, to };
+  }
+
+  // Close enough to feel close, and far enough to see both the ball and the goal it threatens: ours.
+  private facing({ x, z, team }: Ball): Pose {
+    const goal = attackingEnd(team);
+    const far = Math.abs(goal - z);
+    const angle = THREE.MathUtils.degToRad(ACROSS.angle);
+    const distance = (this.across + far * ACROSS.perUnit) * Math.max(1, 1.25 / this.camera.aspect);
+    const to = new THREE.Vector3(x * 0.5, 0, mix(z, goal, ACROSS.towardsUs));
+    const us = Math.sign(goal);
+    return { from: new THREE.Vector3(to.x, Math.sin(angle) * distance, to.z + us * Math.cos(angle) * distance), to };
   }
 
   private behind(ball: Ball): Pose {
