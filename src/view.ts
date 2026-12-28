@@ -1,0 +1,122 @@
+import * as THREE from "three";
+import { type Ball, type Point, attackingEnd } from "./rules";
+
+// Where we look from. There are two ways to see the game: the whole pitch, which
+// never moves, and the kicking view, from behind whoever has the ball.
+
+// angle: 0 is level with the desk, 90 is straight above it.
+// width and height: how much of the desk must fit on screen.
+// lookZ: how far down the page we look. Looking past the middle leaves room for text at the top.
+const MENU = { angle: 89.9, width: 9.6, height: 13, lookZ: 0 };
+const PITCH = { angle: 62, width: 12.5, height: 13.6, lookZ: -0.45 };
+const KICK = { behind: 5.2, above: 4.6 }; // page units from the player
+
+const GLIDE = 4; // higher = faster camera
+const FADE_SECONDS = 0.16; // half of a cut: fade out, jump, fade in
+
+const mix = THREE.MathUtils.lerp;
+export const easeInOut = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
+
+type Pose = { from: THREE.Vector3; to: THREE.Vector3 }; // from the eye, to what it looks at
+
+export class View {
+  readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  opened = 0; // 0 = looking down at the menu, 1 = looking at the pitch
+  visible = 1; // drops to 0 and back during a cut
+  cutsOnly = false; // for people who prefer less motion
+  private ball: Ball | null = null; // whose shoulder we look over, or null for the whole pitch
+  private pose: Pose = { from: new THREE.Vector3(), to: new THREE.Vector3() };
+  private cutting = false;
+
+  // Look over the shoulder of whoever has the ball, at the goal they attack.
+  kick(ball: Ball) {
+    this.moveTo({ ...ball });
+  }
+
+  wholePitch() {
+    this.moveTo(null);
+  }
+
+  // Page directions as seen on screen: x to the right, z towards us.
+  onScreen(x: number, y: number, z: number) {
+    const { from, to } = this.pose;
+    const back = new THREE.Vector3(from.x - to.x, 0, from.z - to.z).normalize();
+    return new THREE.Vector3(back.z * x + back.x * z, y, -back.x * x + back.z * z);
+  }
+
+  // False for a moment during a cut.
+  get ready() {
+    return !this.cutting;
+  }
+
+  // Would this point on the page be in the picture right now?
+  canSee({ x, z }: Point) {
+    const spot = new THREE.Vector3(x, 0, z).project(this.camera);
+    return Math.abs(spot.x) < 0.92 && spot.y > -0.92 && spot.y < 0.72 && spot.z < 1; // the top is for text
+  }
+
+  update(dt: number) {
+    if (this.cutting) {
+      this.visible -= dt / FADE_SECONDS;
+      if (this.visible > 0) return;
+      this.pose = this.wanted(); // jump while nobody can see
+      this.cutting = false;
+    }
+    this.visible = THREE.MathUtils.clamp(this.visible + dt / FADE_SECONDS, 0, 1);
+
+    const { from, to } = this.wanted();
+    const pull = this.opened < 1 ? 1 : 1 - Math.exp(-GLIDE * dt);
+    this.pose.from.lerp(from, pull);
+    this.pose.to.lerp(to, pull);
+    this.camera.position.copy(this.pose.from);
+    this.camera.lookAt(this.pose.to);
+    this.camera.updateMatrixWorld();
+  }
+
+  // Fit the picture to the window. Returns the size of one page unit in the menu, in pixels.
+  resize(width: number, height: number) {
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    return Math.min(height / MENU.height, width / MENU.width);
+  }
+
+  // Glide if we stay facing roughly the same way. Otherwise cut, because swinging round makes you dizzy.
+  private moveTo(ball: Ball | null) {
+    this.ball = ball;
+    const facing = ({ from, to }: Pose) => new THREE.Vector2(to.x - from.x, to.z - from.z).normalize();
+    const turn = facing(this.pose).dot(facing(this.wanted()));
+    if (turn < 0.6 || this.cutsOnly) this.cutting = true;
+  }
+
+  private wanted(): Pose {
+    return this.ball ? this.behind(this.ball) : this.above();
+  }
+
+  private above(): Pose {
+    const blend = (key: "angle" | "lookZ") => mix(MENU[key], PITCH[key], this.opened);
+    const angle = THREE.MathUtils.degToRad(blend("angle"));
+    const distance = mix(this.distanceFor(MENU), this.distanceFor(PITCH), this.opened);
+    const to = new THREE.Vector3(0, 0, blend("lookZ"));
+    const from = new THREE.Vector3(0, Math.sin(angle) * distance, to.z + Math.cos(angle) * distance);
+    return { from, to };
+  }
+
+  private behind(ball: Ball): Pose {
+    const end = attackingEnd(ball.team);
+    // Corners and throw-ins look at the area in front of the goal, everyone else at the goal itself.
+    const fromEdge = ball.restart === "corner" || ball.restart === "throw-in";
+    const goal = new THREE.Vector3(0, 0, fromEdge ? end * 0.6 : end);
+    const spot = new THREE.Vector3(ball.x, 0, ball.z);
+    const far = goal.distanceTo(spot);
+    const forward = goal.sub(spot).normalize();
+    const room = Math.max(1, 1.25 / this.camera.aspect); // step back in narrow windows
+    const from = spot.clone().addScaledVector(forward, -KICK.behind * room);
+    from.y = KICK.above * room;
+    return { from, to: spot.addScaledVector(forward, 1.9 + far * 0.17) }; // look up more when the goal is far
+  }
+
+  private distanceFor({ width, height }: typeof MENU) {
+    const halfView = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    return Math.max(height, width / this.camera.aspect) / 2 / halfView;
+  }
+}
