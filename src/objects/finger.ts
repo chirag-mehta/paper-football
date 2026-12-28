@@ -14,16 +14,19 @@ const LIFT = 2.5;
 const DROP = 0.5;
 const PRESS_TILT = 0.13;
 const PAD_GIVE = 0.035;
+const HAND_SCALE = 0.90; // scale about the spot on the rubber
 
-// Each slice is a rounded rectangle. Bend it across the joint by the given angle.
+// Read each table along the part, one cross section per row.
+// The first three numbers place its centre. The next two size it up and across.
+// The last number tilts the slice in degrees as a finger bends.
 type Slice = [x: number, y: number, z: number, halfHeight: number, halfWidth: number, angle?: number];
 const SIDES = 24;
-const WRIST_ROLL = -0.69;
+const WRIST_ROLL = -0.69; // twist around the index to show the fingers tucked underneath
 const KNUCKLE_Y = 0.90;
-const TURN = 0.24; // show the curled fingers from the kicking camera
+const TURN = 0.24; // swing the wrist towards screen right, away from the camera
 const JOINTS = [6, 9]; // slices with a crease
 const FOLD_WIDTH = 0.008;
-const CORNER_POWER = 0.78;
+const CORNER_POWER = 0.78; // 1 gives an oval, lower values give squarer corners
 const RIBS = 24;
 const RIB_DEPTH = 0.009;
 const WRIST_AXIS = new THREE.Vector3(1, 0, 0);
@@ -33,8 +36,9 @@ const STEPS_PER_SLICE = 3;
 const INDEX_NAIL = { x: 0.088, y: 0.416, z: 0.066, roll: 0.38, tilt: 0.34 };
 const THUMB_NAIL = { x: 1.35, y: 0.47, z: 0.568, roll: 1.24, tilt: 0.16 };
 const THUMB_BASE = new THREE.Vector3(0.10, -0.08, -0.04);
+const THUMB_BLEND = 0.28; // distance over which the thumb takes on the palm's shading
 
-// The pad rests on (0, 0, 0). The two bends soften as the wrist lifts.
+// From the pad at (0, 0, 0), over the index and back of the hand to the wrist.
 function handSlices(press: number): Slice[] {
   const firstBend = 0.36 - press * 0.04;
   const knuckle = 0.81 - press * 0.09;
@@ -51,7 +55,7 @@ function handSlices(press: number): Slice[] {
     [0.82, knuckle, 0, 0.235, 0.24, 28],
     [0.95, knuckle + 0.05, 0, 0.23, 0.24, 12],
     [1.19, 0.91 - press * 0.045, 0, 0.23, 0.25, 8],
-    [1.37, 0.94, -0.04, 0.28, 0.325],
+    [1.37, 0.92, -0.04, 0.265, 0.325],
     [1.51, 0.91, -0.26, 0.32, 0.56],
     [1.64, 0.87, -0.51, 0.38, 0.825],
     [1.85, 0.84, -0.55, 0.43, 0.89],
@@ -63,6 +67,7 @@ function handSlices(press: number): Slice[] {
   ];
 }
 
+// The thumb widens past the nail and sinks into the palm.
 const THUMB: Slice[] = [
   [1.09, 0.36, 0.36, 0, 0],
   [1.12, 0.36, 0.36, 0.13, 0.12],
@@ -70,9 +75,9 @@ const THUMB: Slice[] = [
   [1.34, 0.39, 0.38, 0.24, 0.22, 8],
   [1.56, 0.43, 0.38, 0.22, 0.21, 15],
   [1.70, 0.49, 0.36, 0.25, 0.23, 25],
-  [1.93, 0.61, 0.28, 0.29, 0.27, 21],
-  [2.18, 0.68, 0.13, 0.34, 0.29, 9],
-  [2.46, 0.72, -0.06, 0.31, 0.25],
+  [1.93, 0.61, 0.26, 0.29, 0.27, 21],
+  [2.18, 0.70, 0.11, 0.32, 0.28, 9],
+  [2.46, 0.76, -0.08, 0.28, 0.25],
   [2.70, 0.72, -0.23, 0, 0],
 ];
 
@@ -148,6 +153,7 @@ export class Finger {
   private punch = 0;
 
   constructor(sleeveColor: string) {
+    this.model.scale.setScalar(HAND_SCALE);
     const skin = new THREE.MeshLambertMaterial({ color: SKIN });
     const cloth = new THREE.MeshLambertMaterial({ color: sleeveColor });
     const stripe = new THREE.MeshLambertMaterial({ color: CREAM });
@@ -187,6 +193,7 @@ export class Finger {
     }
     const thumb = new THREE.Mesh(sculpt(THUMB), skin);
     thumb.position.copy(THUMB_BASE);
+    blendThumb(thumb.geometry, hand.geometry);
     thumb.add(makeNail(THUMB_NAIL, new THREE.MeshLambertMaterial({ color: NAIL })));
     fist.add(thumb);
 
@@ -251,6 +258,45 @@ function rollPoint(point: THREE.Vector3, angle: number) {
   point.applyAxisAngle(WRIST_AXIS, angle);
   point.y += KNUCKLE_Y;
   return point;
+}
+
+// Match the lighting along the join once, while building the hand.
+function blendThumb(thumb: THREE.BufferGeometry, hand: THREE.BufferGeometry) {
+  // Undo the wrist roll so both sets of points are in the same coordinates.
+  const palm = [];
+  for (let i = 0; i < hand.attributes.position.count; i++) {
+    const point = new THREE.Vector3().fromBufferAttribute(hand.attributes.position, i);
+    if (point.x < ROLL_END) continue;
+    const normal = new THREE.Vector3().fromBufferAttribute(hand.attributes.normal, i);
+    rollPoint(point, -WRIST_ROLL);
+    normal.applyAxisAngle(WRIST_AXIS, -WRIST_ROLL);
+    palm.push({ point, normal });
+  }
+
+  const { position, normal } = thumb.attributes;
+  const offset = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    const point = new THREE.Vector3().fromBufferAttribute(position, i).add(THUMB_BASE);
+    if (point.x < ROLL_END) continue;
+    const nearby = new THREE.Vector3();
+    let weight = 0;
+    let gap = 0;
+    for (const sample of palm) {
+      offset.subVectors(point, sample.point);
+      const distance = offset.length() / THUMB_BLEND;
+      if (distance >= 1) continue;
+      const influence = (1 - distance * distance) ** 3;
+      nearby.addScaledVector(sample.normal, influence);
+      gap += offset.dot(sample.normal) * influence;
+      weight += influence;
+    }
+    if (weight === 0) continue;
+    // Keep the thumb's own shading where it stands clear of the palm.
+    const own = new THREE.Vector3().fromBufferAttribute(normal, i);
+    const mix = THREE.MathUtils.smoothstep(gap / weight, 0, THUMB_BLEND);
+    const blended = nearby.normalize().lerp(own, mix).normalize();
+    normal.setXYZ(i, blended.x, blended.y, blended.z);
+  }
 }
 
 // Trace each side from tip to wrist, then join the neighbouring curves.
