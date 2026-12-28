@@ -353,7 +353,7 @@ export class Fans {
   still = false; // for people who prefer less motion
   tension = 0; // 0 to 1, while somebody is about to kick
   singing: Team | null = null; // whose fans are singing
-  private here = false;
+  here = false; // are they in their seats yet?
   private time = 0;
   private joy: Record<Team, number> = { 1: 0, 2: 0 }; // seconds of celebrating left
   private champion: Team | null = null;
@@ -384,7 +384,7 @@ export class Fans {
     if (!this.still) this.waving = 0;
   }
 
-  // What the banners say depends on how the match is going. Some fans go home if it goes badly.
+  // What the banners say depends on how the match is going.
   follow(names: Record<Team, string>, score: Record<Team, number>, toWin: number) {
     this.champion = ([1, 2] as Team[]).find((team) => score[team] >= toWin) ?? null;
     for (const stand of this.stands) {

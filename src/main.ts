@@ -25,6 +25,8 @@ const OPENING = {
   cover: [0.1, 1.3], // when the cover starts and stops turning
   camera: [0.5, 2],
   pencil: 1.2, // when the pencil comes in to draw the pitch
+  fans: 1.25, // when the stands pop up, once the cover lies flat
+  card: [1.3, 3.5], // when the names of the finalists come and go
 };
 const PITCH_DRAWING_SPEED = 44; // page units per second
 const FLICK = {
@@ -209,6 +211,8 @@ function startOpening() {
     teamPencils[team].rest();
     teamPencils[team].run(() => (teamPencils[team].surface = { ink: page.ink, y: PAGE_Y + 0.01 }));
   }
+  followMatch();
+  for (const team of [1, 2] as Team[]) finalists.querySelector(`.team${team}`)!.textContent = game.names[team];
 
   pencil.stop();
   pencil.hover();
@@ -225,6 +229,9 @@ function startOpening() {
     pencil.finish();
   }
 }
+
+// The names of the finalists, like at the start of a match on TV.
+const finalists = document.querySelector<HTMLDivElement>("#final")!;
 
 // --- Placing players, one at a time ---
 const hud = document.querySelector<HTMLDivElement>("#hud")!;
@@ -343,7 +350,6 @@ function updatePlacing() {
 
 function startMatch(message: string) {
   game.passes = 0;
-  fans.arrive();
   followMatch();
   blowWhistle(0.55);
   giveBall(game.ball, message);
@@ -696,6 +702,11 @@ function updateOpening() {
   const opened = easeInOut(progress(OPENING.cover));
   notebook.open(opened);
   page.curl(opened);
+  if (game.time > OPENING.fans && !fans.here) {
+    fans.arrive();
+    sound.cheer(0.7);
+  }
+  finalists.hidden = game.time < OPENING.card[0] || game.time > OPENING.card[1];
 }
 
 // When the camera jumps, the old picture melts into the new one.
