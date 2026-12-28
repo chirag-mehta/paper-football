@@ -47,46 +47,91 @@ export function whyNot(x: number, z: number, players: Player[]): string | null {
 export const FIRST_KICK: Team = 1;
 export const otherTeam = (team: Team): Team => (team === 1 ? 2 : 1);
 
-type Point = { x: number; z: number };
-export type Shot = {
-  end: Point; // where the pencil line stops
-  result:
-    | { kind: "player"; player: Player } // whoever it hits has the ball, on either team
-    | { kind: "goal"; scorer: Team }
-    | { kind: "out" };
+export type Point = { x: number; z: number };
+
+// Who has possession, and where. There is no player for kick-offs, throw-ins and corners.
+export type Ball = Point & {
+  team: Team;
+  player: Player | null;
+  restart?: "kick-off" | "throw-in" | "corner" | "goal kick";
 };
 
-// Follow a straight line until it hits something. direction must have length 1.
-export function shoot(from: Point, direction: Point, players: Player[], shooter: Player | null): Shot {
-  // Where does the line leave the pitch?
-  const toSide = direction.x === 0 ? Infinity : (Math.sign(direction.x) * PITCH_WIDTH / 2 - from.x) / direction.x;
-  const toEnd = direction.z === 0 ? Infinity : (Math.sign(direction.z) * PITCH_HEIGHT / 2 - from.z) / direction.z;
-  let distance = Math.min(toSide, toEnd);
-  let hit: Player | null = null;
+export type Shot = {
+  end: Point; // where the pencil line stops
+  result: { kind: "goal"; scorer: Team } | { kind: "ball"; ball: Ball }; // a goal, or who has the ball next
+};
 
-  // Is anyone in the way before that? Keep the nearest.
+export const kickOff = (team: Team): Ball => ({ team, player: null, x: 0, z: 0, restart: "kick-off" });
+
+// Player 1 attacks the top goal, player 2 the bottom one.
+export const attackingEnd = (team: Team) => (team === 1 ? -1 : 1) * (PITCH_HEIGHT / 2);
+
+// From the edge of the pitch, you can't kick straight off it.
+export function leavesPitchAtOnce(from: Point, direction: Point) {
+  return distanceToEdges(from, direction).nearest < 0.01;
+}
+
+function distanceToEdges(from: Point, direction: Point) {
+  const side = direction.x === 0 ? Infinity : ((Math.sign(direction.x) * PITCH_WIDTH) / 2 - from.x) / direction.x;
+  const end = direction.z === 0 ? Infinity : ((Math.sign(direction.z) * PITCH_HEIGHT) / 2 - from.z) / direction.z;
+  return { side, end, nearest: Math.min(side, end) };
+}
+
+// Follow a straight line until it hits something. direction must have length 1.
+export function shoot(ball: Ball, direction: Point, players: Player[]): Shot {
+  const at = (d: number) => ({ x: ball.x + direction.x * d, z: ball.z + direction.z * d });
+  const edge = distanceToEdges(ball, direction);
+
+  // Is anyone in the way before the edge? Whoever is nearest gets the ball, on either team.
+  let distance = edge.nearest;
+  let hit: Player | null = null;
   for (const player of players) {
-    if (player === shooter) continue;
-    const d = distanceTo(player, from, direction);
+    if (player === ball.player) continue;
+    const d = distanceTo(player, ball, direction);
     if (d < distance) {
       distance = d;
       hit = player;
     }
   }
+  if (hit) {
+    const { team, x, z } = hit;
+    return { end: at(distance), result: { kind: "ball", ball: { team, player: hit, x, z } } };
+  }
 
-  const at = (d: number) => ({ x: from.x + direction.x * d, z: from.z + direction.z * d });
-  if (hit) return { end: at(distance), result: { kind: "player", player: hit } };
-  if (toEnd <= toSide && Math.abs(at(toEnd).x) < GOAL_WIDTH / 2) {
-    const scorer: Team = direction.z < 0 ? 1 : 2; // the top goal belongs to player 2
+  const other = otherTeam(ball.team);
+  const out = at(distance);
+
+  // Over the side: the other team throws it in from there.
+  if (edge.side < edge.end) {
+    const x = Math.sign(out.x) * (PITCH_WIDTH / 2);
+    const next: Ball = { team: other, player: null, x, z: out.z, restart: "throw-in" };
+    return { end: at(distance + 0.3), result: { kind: "ball", ball: next } };
+  }
+
+  // Over the end. It's a goal between the posts, unless it came straight from a throw-in.
+  const end = Math.sign(out.z) * (PITCH_HEIGHT / 2);
+  if (Math.abs(out.x) < GOAL_WIDTH / 2 && ball.restart !== "throw-in") {
+    const scorer: Team = end === attackingEnd(1) ? 1 : 2;
     return { end: at(distance + 0.35), result: { kind: "goal", scorer } };
   }
-  return { end: at(distance + 0.3), result: { kind: "out" } };
+
+  // Otherwise: a goal kick if they were attacking that end, a corner if they were defending it.
+  let next: Ball;
+  if (end === attackingEnd(ball.team)) {
+    const keeper = players.find((p) => p.keeper && p.team === other)!;
+    next = { team: other, player: keeper, x: keeper.x, z: keeper.z, restart: "goal kick" };
+  } else {
+    const x = (out.x < 0 ? -1 : 1) * (PITCH_WIDTH / 2);
+    next = { team: other, player: null, x, z: end, restart: "corner" };
+  }
+  return { end: at(distance + 0.3), result: { kind: "ball", ball: next } };
 }
 
 // How far along the line is this player? Infinity if the line misses them.
 function distanceTo(player: Player, from: Point, direction: Point): number {
   const x = player.x - from.x;
   const z = player.z - from.z;
+  if (Math.hypot(x, z) < PLAYER_RADIUS) return Infinity; // the line starts under their feet
   const along = x * direction.x + z * direction.z; // closest point on the line
   const missBy = Math.abs(x * direction.z - z * direction.x);
   let nearest = Infinity;
