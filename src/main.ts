@@ -26,7 +26,7 @@ const OPENING = {
   camera: [0.5, 2],
   pencil: 1.2, // when the pencil comes in to draw the pitch
   fans: 1.25, // when the stands pop up, once the cover lies flat
-  card: [1.3, 3.5], // when the names of the finalists come and go
+  card: [1.3, 3.5], // when the two names come and go
 };
 const SETTLE = 0.45; // a moment for each new player, before the next one is placed
 const PITCH_DRAWING_SPEED = 44; // page units per second
@@ -214,7 +214,7 @@ function startOpening() {
     teamPencils[team].run(() => (teamPencils[team].surface = { ink: page.ink, y: PAGE_Y + 0.01 }));
   }
   followMatch();
-  for (const team of [1, 2] as Team[]) finalists.querySelector(`.team${team}`)!.textContent = game.names[team];
+  for (const team of [1, 2] as Team[]) versus.querySelector(`.team${team}`)!.textContent = game.names[team];
 
   pencil.stop();
   pencil.rest();
@@ -232,8 +232,8 @@ function startOpening() {
   }
 }
 
-// The names of the finalists, like at the start of a match on TV.
-const finalists = document.querySelector<HTMLDivElement>("#final")!;
+// The two names, like at the start of a match on TV.
+const versus = document.querySelector<HTMLDivElement>("#versus")!;
 
 // --- Placing players, one at a time ---
 const hud = document.querySelector<HTMLDivElement>("#hud")!;
@@ -742,7 +742,7 @@ function updateOpening() {
     fans.arrive();
     sound.cheer(0.7);
   }
-  finalists.hidden = game.time < OPENING.card[0] || game.time > OPENING.card[1];
+  versus.hidden = game.time < OPENING.card[0] || game.time > OPENING.card[1];
 }
 
 // When the camera jumps, the old picture melts into the new one.
