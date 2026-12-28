@@ -50,15 +50,26 @@ export class Guide {
   private names: Overlay;
   private blocked: Overlay;
   private spacing = new THREE.Group();
-  private ghost: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  // The preview under the mouse: a circle for team 1, a cross for team 2
+  private ghost = new THREE.Group();
+  private ghostMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 });
+  private ghostShapes: Record<Team, THREE.Object3D>;
 
   constructor(sharpness: number) {
     this.names = new Overlay(0.002, sharpness);
     this.blocked = new Overlay(0.006, sharpness);
-    this.ghost = new THREE.Mesh(
+    const ring = new THREE.Mesh(
       new THREE.RingGeometry(PLAYER_RADIUS - 0.03, PLAYER_RADIUS + 0.03, 40),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 }),
+      this.ghostMaterial,
     );
+    const cross = new THREE.Group();
+    for (const angle of [Math.PI / 4, -Math.PI / 4]) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.06), this.ghostMaterial);
+      line.rotation.z = angle;
+      cross.add(line);
+    }
+    this.ghostShapes = { 1: ring, 2: cross };
+    this.ghost.add(ring, cross);
     this.ghost.rotation.x = -Math.PI / 2;
     this.ghost.position.y = 0.02;
     this.ghost.visible = false;
@@ -102,13 +113,15 @@ export class Guide {
     this.spacing.add(disc);
   }
 
-  // A ring showing where the next player would stand.
+  // Show where the next player would stand.
   preview(spot: { x: number; z: number; team: Team; allowed: boolean } | null) {
     this.ghost.visible = spot !== null;
     if (!spot) return;
     this.ghost.position.x = spot.x;
     this.ghost.position.z = spot.z;
-    this.ghost.material.color.set(spot.allowed ? TEAM_COLORS[spot.team] : "#8a858c");
+    this.ghostShapes[1].visible = spot.team === 1;
+    this.ghostShapes[2].visible = spot.team === 2;
+    this.ghostMaterial.color.set(spot.allowed ? TEAM_COLORS[spot.team] : "#8a858c");
   }
 
   finishPlacing() {
