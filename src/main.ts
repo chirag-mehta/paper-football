@@ -58,7 +58,7 @@ const notebook = new Notebook(sharpness);
 const page = new Paper(sharpness); // the pitch, waiting under the cover
 page.group.position.y = PAGE_Y;
 const planes = new Planes();
-const guide = new Guide(sharpness); // shows which keeper is whose, and where players can go
+const guide = new Guide(sharpness); // shows which goal is whose, and where players can go
 guide.group.position.y = PAGE_Y;
 
 // The yellow pencil draws the title and the pitch. Then each player has their own.

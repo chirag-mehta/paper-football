@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import {
-  BOX_DEPTH, BOX_WIDTH, CENTRE_RADIUS, KEEPERS, MIN_DISTANCE, PITCH_HEIGHT, PLAYER_RADIUS,
+  BOX_DEPTH, BOX_WIDTH, CENTRE_RADIUS, GOAL_WIDTH, MIN_DISTANCE, PITCH_HEIGHT, PITCH_WIDTH, PLAYER_RADIUS,
   type Player, type Team,
 } from "../rules";
 import { PAGE_HEIGHT, PAGE_WIDTH, makeCanvas } from "./paper";
 
-// Help printed on the page: which keeper is whose, and where players can't go.
+// Help printed on the page: which goal is whose, and where players can't go.
 
 export const TEAM_COLORS: Record<Team, string> = { 1: "#2f66c4", 2: "#d2402f" };
 
@@ -77,26 +77,20 @@ export class Guide {
     this.paintBlocked();
   }
 
-  // Write each player's name in front of their keeper.
+  // Write each player's name in the margin, just right of the goal they defend.
   show(names: Record<Team, string>) {
-    for (const keeper of KEEPERS) {
-      const name = names[keeper.team];
-      const z = keeper.z - Math.sign(keeper.z) * 0.6;
-      let width = 0;
-      this.names.paint((ctx) => {
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = TEAM_COLORS[keeper.team];
-        ctx.font = '0.5px "Patrick Hand"';
-        width = ctx.measureText(name).width;
-        const size = Math.min(0.5, (0.5 * (BOX_WIDTH - 0.4)) / width); // shrink long names to fit
-        width *= size / 0.5;
+    const left = GOAL_WIDTH / 2 + 0.2;
+    const room = PITCH_WIDTH / 2 - left;
+    this.names.paint((ctx) => {
+      ctx.textBaseline = "middle";
+      for (const team of [1, 2] as Team[]) {
+        ctx.font = '0.46px "Patrick Hand"';
+        const size = Math.min(0.46, (0.46 * room) / ctx.measureText(names[team]).width); // shrink long names
         ctx.font = `${size}px "Patrick Hand"`;
-        ctx.fillText(name, keeper.x, z);
-      });
-      // Leave a gap in the shading so the name is easy to read.
-      this.blocked.paint((ctx) => ctx.clearRect(-width / 2 - 0.1, z - 0.27, width + 0.2, 0.54));
-    }
+        ctx.fillStyle = TEAM_COLORS[team];
+        ctx.fillText(names[team], left, (team === 1 ? 1 : -1) * (PITCH_HEIGHT / 2 + 0.3));
+      }
+    });
     this.names.target = 1;
     this.blocked.target = 1;
   }
