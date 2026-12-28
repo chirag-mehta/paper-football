@@ -85,6 +85,14 @@ export class Notebook {
     this.group.add(pages, this.cover, rings);
   }
 
+  // Stick something flat inside the cover, so you see it once the notebook is open.
+  // x is the distance from the binding.
+  stickInside(object: THREE.Object3D, x: number, z: number) {
+    object.rotation.set(Math.PI / 2, 0, Math.PI + 0.04); // face down, slightly crooked
+    object.position.set(x, -0.004, z);
+    this.cover.add(object);
+  }
+
   // 0 = closed, 1 = opened out flat, with its far edge touching the desk
   open(amount: number) {
     this.cover.rotation.z = (Math.PI + 0.04) * amount;

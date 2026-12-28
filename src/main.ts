@@ -6,6 +6,7 @@ import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
 import { Planes } from "./objects/planes";
+import { Scoreboard } from "./objects/scoreboard";
 import { KEEPERS, ORDER, type Player, type Team, whyNot } from "./rules";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
@@ -61,6 +62,9 @@ const planes = new Planes();
 const guide = new Guide(sharpness); // shows which goal is whose, and where players can go
 guide.group.position.y = PAGE_Y;
 
+const scoreboard = new Scoreboard(sharpness);
+notebook.stickInside(scoreboard.mesh, 2.1, -2.8);
+
 // The yellow pencil draws the title and the pitch. Then each player has their own.
 const pencil = new Pencil(
   { ink: notebook.ink, y: COVER_Y },
@@ -86,6 +90,7 @@ const game = {
   screen: "menu" as "menu" | "opening" | "placing" | "ready",
   time: 0, // seconds since this screen began
   names: { 1: "", 2: "" } as Record<Team, string>,
+  score: { 1: 0, 2: 0 } as Record<Team, number>,
   players: [] as Player[],
   turn: 0, // how far through ORDER we are
   pointer: null as { x: number; z: number } | null, // where the mouse is on the page
@@ -165,6 +170,7 @@ menu.addEventListener("submit", (event) => {
 function startOpening() {
   goTo("opening");
   planes.launching = false;
+  scoreboard.show(game.names, game.score);
 
   pencil.stop();
   pencil.hover();
