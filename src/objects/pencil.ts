@@ -37,7 +37,7 @@ export type PencilStyle = {
   lead: string;
   ink: string; // colour of its marks, as "red,green,blue"
   restZ: number; // where its tip lies when it is put down beside the notebook
-  lean?: [number, number, number]; // always tilt this way, like in a right hand
+  hand?: boolean; // tilt it like it is held in a right hand
 };
 
 const mix = THREE.MathUtils.lerp;
@@ -90,7 +90,10 @@ export class Pencil {
   private jobs: Job[] = [];
   private resting: Pose;
   private pose: Pose;
-  private target: Point | null = null; // hover here when there is nothing to do
+  private target: Point | null = null; // go here when there is nothing to draw
+  private targetHeight = 0;
+  private heldLean: THREE.Vector3 | null = null;
+  private lean = new THREE.Vector3(0, 1, 0); // from the tip towards the rubber
 
   // Progress through the current job
   private travel: { from: Pose; to: Pose; time: number; duration: number } | null = null;
@@ -141,11 +144,20 @@ export class Pencil {
   // Lie down on the desk beside the notebook.
   rest() {
     this.target = null;
+    this.heldLean = null;
     this.jobs.push({ kind: "go", to: this.resting });
   }
   // Follow a point on the page whenever there is no job to do.
   aim(x: number, z: number) {
     this.target = { x, z };
+    this.targetHeight = 0.35;
+    this.heldLean = null;
+  }
+  // Stand with the tip on the paper, tilted in a chosen direction.
+  hold(x: number, z: number, lean: THREE.Vector3) {
+    this.target = { x, z };
+    this.targetHeight = 0;
+    this.heldLean = lean;
   }
   // Leave the desk completely.
   leave() {
@@ -176,11 +188,20 @@ export class Pencil {
       const pull = 1 - Math.exp(-16 * dt); // close most of the gap, at any frame rate
       this.pose.x = mix(this.pose.x, this.target.x, pull);
       this.pose.z = mix(this.pose.z, this.target.z, pull);
-      this.pose.y = mix(this.pose.y, this.surface.y + 0.35, pull);
+      this.pose.y = mix(this.pose.y, this.surface.y + this.targetHeight, pull);
       this.pose.flip = mix(this.pose.flip, 0, pull);
       this.pose.rest = mix(this.pose.rest, 0, pull);
     }
+    this.lean.lerp(this.heldLean ?? this.usualLean(), 1 - Math.exp(-16 * dt));
     this.place();
+  }
+
+  private usualLean() {
+    if (this.style.hand) return new THREE.Vector3(0.6, 0.65, -0.3);
+    // Otherwise lean away from the middle of the page so the menu stays readable.
+    const x = THREE.MathUtils.clamp(this.pose.x * 0.16 + 0.12, -0.5, 0.55);
+    const z = THREE.MathUtils.clamp(this.pose.z * 0.15, -0.45, 0.45);
+    return new THREE.Vector3(x, 0.85, z);
   }
 
   // Spend some time on a job. Returns the time left over.
@@ -278,13 +299,10 @@ export class Pencil {
   // Put the 3D model where the pose says it is.
   private place() {
     const { x, y, z, flip, rest } = this.pose;
-    // Lean away from the middle of the page so the names stay readable.
-    const leanX = THREE.MathUtils.clamp(x * 0.16 + 0.12, -0.5, 0.55);
-    const leanZ = THREE.MathUtils.clamp(z * 0.15, -0.45, 0.45);
-    const held = new THREE.Vector3(...(this.style.lean ?? [leanX, 0.85, leanZ])).normalize();
-    const direction = held.lerp(new THREE.Vector3(0.08, 0, 1), rest).normalize();
+    const direction = this.lean.clone().normalize();
+    direction.lerp(new THREE.Vector3(0.08, 0, 1), rest).normalize();
 
-    const axis = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 1, 0)).normalize();
+    const axis = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0.001, 1, 0)).normalize();
     const up = direction.clone().applyAxisAngle(axis, flip * Math.PI);
     const middle = direction.multiplyScalar(LENGTH / 2).add(new THREE.Vector3(x, y, z));
     middle.y += Math.sin(flip * Math.PI) * 1.2; // room to swing round

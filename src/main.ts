@@ -74,11 +74,11 @@ pencil.aim(-1, -5);
 const teamPencils: Record<Team, Pencil> = {
   1: new Pencil(
     { ink: page.ink, y: PAGE_Y + 0.01 },
-    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: "38,88,176", restZ: 0.7, lean: [0.6, 0.65, -0.3] },
+    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: "38,88,176", restZ: 0.9, hand: true },
   ),
   2: new Pencil(
     { ink: page.ink, y: PAGE_Y + 0.01 },
-    { body: TEAM_COLORS[2], lead: TEAM_COLORS[2], ink: "200,48,38", restZ: -5.3, lean: [0.6, 0.65, -0.3] },
+    { body: TEAM_COLORS[2], lead: TEAM_COLORS[2], ink: "200,48,38", restZ: -4.2, hand: true },
   ),
 };
 
