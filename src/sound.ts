@@ -247,6 +247,14 @@ export class Sound {
     });
   }
 
+  // A player takes their place on the page.
+  place() {
+    this.now((at) => {
+      this.wood(at, 0.3, 520);
+      this.wood(at + 0.07, 0.2, 780);
+    });
+  }
+
   // Ticks along the ruler, getting higher as the ball gets further.
   tick(along: number) {
     this.now((at) => this.wood(at, 0.16, 1500 + along * 130));

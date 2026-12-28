@@ -13,7 +13,7 @@ import { Ruler } from "./objects/ruler";
 import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
 import {
-  type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, ORDER, type Player, type Point, type Shot, type Team,
+  type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, MIN_DISTANCE, ORDER, type Player, type Point, type Shot, type Team,
   attackingEnd, kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
 } from "./rules";
 import { Practice } from "./practice";
@@ -28,6 +28,7 @@ const OPENING = {
   fans: 1.25, // when the stands pop up, once the cover lies flat
   card: [1.3, 3.5], // when the names of the finalists come and go
 };
+const SETTLE = 0.45; // a moment for each new player, before the next one is placed
 const PITCH_DRAWING_SPEED = 44; // page units per second
 const FLICK = {
   build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
@@ -143,6 +144,7 @@ const game = {
   score: { 1: 0, 2: 0 } as Record<Team, number>,
   players: [] as Player[],
   turn: 0, // how far through ORDER we are
+  placed: null as (Point & { settling: boolean; time: number }) | null, // the player that was just drawn
   ball: kickOff(FIRST_KICK), // who has possession, and where
   grabbed: null as THREE.Vector2 | null, // where the mouse was when it grabbed the pencil, or null
   pressure: 0, // from 0 to 1
@@ -273,13 +275,7 @@ function startTurn() {
     if (t !== team) teamPencils[t].rest();
   }
 
-  orderDots.replaceChildren(
-    ...ORDER.map((t, i) => {
-      const dot = document.createElement("li");
-      dot.className = `team${t}${i < game.turn ? " done" : ""}${i === game.turn ? " now" : ""}`;
-      return dot;
-    }),
-  );
+  showOrder(game.turn, game.turn);
 
   if (!team) {
     guide.finishPlacing();
@@ -291,6 +287,17 @@ function startTurn() {
   const again = ORDER[game.turn - 1] === team;
   announceTurn(team, `${game.names[team]}, place ${again ? "another" : "a"} player`);
   teamPencils[team].aim(3.6, team === 1 ? 2.5 : -2.5);
+}
+
+// The row of dots: how many players are on the page, and whose turn it is.
+function showOrder(done: number, now: number) {
+  orderDots.replaceChildren(
+    ...ORDER.map((team, i) => {
+      const dot = document.createElement("li");
+      dot.className = `team${team}${i < done ? " done" : ""}${i === now ? " now" : ""}`;
+      return dot;
+    }),
+  );
 }
 
 // Turn a position on the screen into a position on the page, by shooting a
@@ -328,16 +335,45 @@ for (const lifted of ["pointerup", "pointercancel", "blur"]) {
 
 function placePlayer() {
   const spot = onPage(game.mouse);
-  if (!spot || whyNot(spot.x, spot.z, game.players)) return;
+  if (game.placed?.settling || !spot || whyNot(spot.x, spot.z, game.players)) return;
   addPlayer({ team: ORDER[game.turn], x: spot.x, z: spot.z, keeper: false });
+  game.placed = { x: spot.x, z: spot.z, settling: true, time: 0 };
+  guide.preview(null);
+  hint.textContent = "";
+  renderer.domElement.style.cursor = "";
+}
+
+// The new player gets a moment of its own: the pencil finishes it, it lands with a little snap,
+// and the pencil moves away. Only then is it the next player's turn.
+function settle(dt: number) {
+  const placed = game.placed!;
+  const team = ORDER[game.turn];
+  if (teamPencils[team].busy) return;
+  if (placed.time === 0) {
+    sparks.snap(placed, team);
+    sound.place();
+    showOrder(game.turn + 1, -1);
+    teamPencils[team].rest();
+  }
+  placed.time += dt;
+  if (placed.time < SETTLE) return;
+  placed.settling = false;
   game.turn++;
   startTurn();
 }
 
-function updatePlacing() {
+function updatePlacing(dt: number) {
+  if (game.placed?.settling) return settle(dt);
   const spot = onPage(game.mouse);
   if (!spot) return;
   const { x, z } = spot;
+
+  // Don't offer the next player on top of the last one. Wait for the mouse to move on.
+  if (game.placed) {
+    if (Math.hypot(x - game.placed.x, z - game.placed.z) < MIN_DISTANCE) return;
+    game.placed = null;
+  }
+
   const team = ORDER[game.turn];
   const problem = whyNot(x, z, game.players);
   const nearPage = Math.abs(x) < PAGE_WIDTH / 2 && Math.abs(z) < PAGE_HEIGHT / 2;
@@ -737,7 +773,7 @@ function update(dt: number) {
   sound.update(pencil.scribbling || teamPencils[1].scribbling || teamPencils[2].scribbling);
   if (game.screen === "menu") updateMenu(dt);
   else if (game.screen === "opening") updateOpening();
-  else if (game.screen === "placing") updatePlacing();
+  else if (game.screen === "placing") updatePlacing(dt);
   else if (game.screen === "aiming") updateAiming(dt);
   else if (game.screen === "shooting") updateShooting(dt);
   else if (game.screen === "goal") updateGoal();
