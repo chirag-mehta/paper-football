@@ -205,7 +205,9 @@ export class Finger {
     this.model.visible = false;
   }
 
-  press(spot: THREE.Vector3, hand: THREE.Vector3, pressure: number) {
+  // left: use the left hand, which comes in from the other side.
+  press(spot: THREE.Vector3, hand: THREE.Vector3, pressure: number, left = false) {
+    this.model.scale.z = Math.abs(this.model.scale.z) * (left ? -1 : 1);
     this.spot.copy(spot);
     this.hand.copy(hand);
     this.pressure = pressure;
@@ -232,7 +234,7 @@ export class Finger {
     this.model.position.copy(this.spot).addScaledVector(this.hand, away * REACH);
     this.model.position.y += away * LIFT - drop - this.pressure * PAD_GIVE;
     this.model.rotation.set(0, Math.atan2(-this.hand.z, this.hand.x), 0);
-    this.model.rotateY(TURN);
+    this.model.rotateY(TURN * Math.sign(this.model.scale.z));
     this.model.rotateZ(this.pressure * PRESS_TILT);
     for (const mesh of this.bends) mesh.morphTargetInfluences![0] = this.pressure;
     this.nail.color.set(NAIL).lerp(PRESSED_NAIL, this.pressure);

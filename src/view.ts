@@ -22,6 +22,12 @@ const HIGHEST = 14.5;
 // At a kick-off the ball goes backwards, so step back until your whole half is in the picture.
 const KICK_OFF = { behind: 9.9, above: 9.8 };
 
+// Corners and throw-ins: closer to the touchline, looking along it into the box.
+const FROM_EDGE = { behind: 6.4, above: 6.6 };
+// Following a shot at goal: low, just behind the ball.
+const CHASE = { behind: 5, above: 3.5, ahead: 2.2, glide: 3.2 };
+const JOLT_SECONDS = 0.32;
+
 const GLIDE = 4; // higher = faster camera
 
 const mix = THREE.MathUtils.lerp;
@@ -38,6 +44,9 @@ export class View {
   private ball: Ball | null = null; // whose shoulder we look over, or null for the whole pitch
   private pose: Pose = { from: new THREE.Vector3(), to: new THREE.Vector3() };
   private cutting = false;
+  private chasing: { ball: Point; direction: Point } | null = null;
+  private jolted = { x: 0, z: 0, size: 0, time: 1 };
+  push = 0; // from 0 to 1: lean in, while somebody presses
   private started = false; // has anything been on screen yet?
 
   // Look over the shoulder of whoever has the ball, at the goal they attack.
@@ -47,6 +56,18 @@ export class View {
 
   wholePitch() {
     this.moveTo(null);
+  }
+
+  // Fly low behind the ball. Call it every frame with where the ball is.
+  chase(ball: Point, direction: Point) {
+    const starting = !this.chasing;
+    this.chasing = { ball, direction };
+    if (starting) this.cutIfTurning();
+  }
+
+  // A bump, like the desk was hit. size is in page units.
+  jolt({ x, z }: Point, size: number) {
+    if (!this.cutsOnly) this.jolted = { x, z, size, time: 0 };
   }
 
   // Where the mouse is, on an imaginary sheet of glass this high above the desk.
@@ -78,11 +99,17 @@ export class View {
       this.cutting = false;
     }
     const { from, to } = this.wanted();
-    const pull = this.opened < 1 ? 1 : 1 - Math.exp(-GLIDE * dt);
+    const pull = this.opened < 1 ? 1 : 1 - Math.exp(-(this.chasing ? CHASE.glide : GLIDE) * dt);
     this.pose.from.lerp(from, pull);
     this.pose.to.lerp(to, pull);
     this.camera.position.copy(this.pose.from);
+    if (this.push && !this.cutsOnly) this.camera.position.lerp(this.pose.to, this.push * 0.07);
     this.camera.lookAt(this.pose.to);
+    this.jolted.time += dt;
+    const shake = this.jolted.size * Math.max(1 - this.jolted.time / JOLT_SECONDS, 0) ** 2 * Math.cos(this.jolted.time * 42);
+    this.camera.position.x += this.jolted.x * shake;
+    this.camera.position.z += this.jolted.z * shake;
+    this.camera.position.y -= Math.abs(shake) * 0.5;
     this.camera.updateMatrixWorld();
     this.started = true;
   }
@@ -97,12 +124,26 @@ export class View {
   // Glide if we stay facing roughly the same way. Otherwise cut, because swinging round makes you dizzy.
   private moveTo(ball: Ball | null) {
     this.ball = ball;
+    this.chasing = null;
+    this.push = 0;
+    this.cutIfTurning();
+  }
+
+  private cutIfTurning() {
     const facing = ({ from, to }: Pose) => new THREE.Vector2(to.x - from.x, to.z - from.z).normalize();
     const turn = facing(this.pose).dot(facing(this.wanted()));
     if (turn < 0.6 || this.cutsOnly) this.cutting = true;
   }
 
   private wanted(): Pose {
+    if (this.chasing) {
+      const { ball, direction } = this.chasing;
+      const room = Math.max(1, 1.25 / this.camera.aspect);
+      return {
+        from: new THREE.Vector3(ball.x - direction.x * CHASE.behind * room, CHASE.above * room, ball.z - direction.z * CHASE.behind * room),
+        to: new THREE.Vector3(ball.x + direction.x * CHASE.ahead, 0, ball.z + direction.z * CHASE.ahead),
+      };
+    }
     return this.ball ? this.behind(this.ball) : this.above();
   }
 
@@ -125,15 +166,16 @@ export class View {
     const end = attackingEnd(ball.team);
     // Corners and throw-ins look at the area in front of the goal, everyone else at the goal itself.
     const fromEdge = ball.restart === "corner" || ball.restart === "throw-in";
-    const goal = new THREE.Vector3(0, 0, fromEdge ? end * 0.6 : end);
+    const goal = new THREE.Vector3(0, 0, fromEdge ? end * (ball.restart === "corner" ? 0.74 : 0.6) : end);
     const spot = new THREE.Vector3(ball.x, 0, ball.z);
     const far = goal.distanceTo(spot);
     const forward = goal.sub(spot).normalize();
     const room = Math.max(1, 1.25 / this.camera.aspect); // step back in narrow windows
-    const place = ball.restart === "kick-off" ? KICK_OFF : KICK;
+    const place = ball.restart === "kick-off" ? KICK_OFF : fromEdge ? FROM_EDGE : KICK;
     const from = spot.clone().addScaledVector(forward, -place.behind * room);
     from.y = place.above * room;
     if (place === KICK_OFF) return { from, to: spot.addScaledVector(forward, -0.9) };
+    if (fromEdge) return { from, to: spot.addScaledVector(forward, 2.2) };
     // A line from the camera, over the hand, reaches the page just in front of the keeper.
     const overHand = HAND * (1 + (place.behind * room) / Math.max(far - KEEPER_ROOM, 0.5));
     from.y = THREE.MathUtils.clamp(overHand, from.y, HIGHEST * room);

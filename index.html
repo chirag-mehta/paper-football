@@ -166,6 +166,22 @@
         background: #3a383f; color: #fbf5e6; white-space: nowrap;
       }
       #hint:empty { display: none; }
+      #hud.chance #turn span { outline: 4px solid #ffd21f; outline-offset: 2px; }
+      #shout {
+        position: fixed; inset: 0 0 34%; display: grid; place-content: center; pointer-events: none; rotate: -4deg;
+        font-size: min(11vw, 17vh); line-height: 1; white-space: nowrap;
+        -webkit-text-stroke: 0.06em #fffdf5; paint-order: stroke fill;
+      }
+      #shout span { opacity: 0; animation: shout 1150ms var(--ease-out); }
+      #shout .team1 { color: #2f66c4; }
+      #shout .team2 { color: #d2402f; }
+      @keyframes shout {
+        0% { opacity: 0; transform: scale(1.35) rotate(3deg); }
+        14% { opacity: 1; transform: scale(0.97); }
+        22%, 74% { opacity: 1; transform: none; }
+        100% { opacity: 0; transform: translateY(-14%); }
+      }
+      @keyframes shout-still { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
       #quick {
         position: fixed; right: 132px; bottom: 16px; display: flex; align-items: center; gap: 9px;
         padding: 3px 18px 6px 14px; font-size: 24px; cursor: pointer;
@@ -183,6 +199,7 @@
       @media (prefers-reduced-motion: reduce) {
         #menu > :not(h1), #hud, #quick, #turn span, #score, #goal span, #result { animation: none; }
         #whistle.blowing { animation: arrive 1100ms reverse; }
+        #shout span { animation-name: shout-still; }
       }
     </style>
   </head>
@@ -213,6 +230,7 @@
     </div>
     <div id="goal" hidden><span>G</span><span>O</span><span>A</span><span>L</span><span>!</span></div>
     <div id="tension" aria-hidden="true"></div>
+    <div id="shout" role="status"></div>
     <div id="whistle" aria-hidden="true">
       <svg viewBox="0 0 120 90" width="120" height="90">
         <g fill="none" stroke="#fbf5e6" stroke-width="5" stroke-linecap="round"><path d="M22 22 L10 12 M34 14 L30 2 M14 36 L2 34" /></g>

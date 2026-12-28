@@ -10,6 +10,8 @@ const SCRAP_SECONDS = 3.1; // all gone before the next turn starts
 const GRAVITY = 5;
 const LINES = 7; // in the snap
 const SNAP_SECONDS = 0.28;
+const GRAINS = 26; // of graphite, when a pencil slips
+const DUST_SECONDS = 0.55;
 
 type Scrap = { at: THREE.Vector3; speed: THREE.Vector3; spin: THREE.Vector3; turn: THREE.Euler; size: number };
 
@@ -27,7 +29,18 @@ export class Sparks {
   private lines = new THREE.Group();
   private ink = new THREE.MeshBasicMaterial({ transparent: true });
 
+  private dust = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(0.035, 6).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: "#3a383f", transparent: true, depthWrite: false }),
+    GRAINS,
+  );
+  private grains: { at: THREE.Vector3; speed: THREE.Vector3; size: number }[] = [];
+  private dusty = 100;
+
   constructor(private floor: number) {
+    this.dust.frustumCulled = false;
+    this.dust.visible = false;
+    this.group.add(this.dust);
     this.paper.castShadow = true;
     this.paper.frustumCulled = false;
     this.paper.visible = false;
@@ -72,7 +85,41 @@ export class Sparks {
     this.snapping = 0;
   }
 
+  // Graphite sprays forward from the tip. power: from 0 to 1.
+  puff({ x, z }: Point, direction: Point, power: number) {
+    if (this.still) return;
+    this.dusty = 0;
+    this.grains = Array.from({ length: GRAINS }, () => {
+      const angle = Math.atan2(direction.z, direction.x) + (Math.random() - 0.5) * 1.5;
+      const speed = (1 + Math.random() * 4) * (0.6 + power * 0.6);
+      return {
+        at: new THREE.Vector3(x, this.floor + 0.05, z),
+        speed: new THREE.Vector3(Math.cos(angle) * speed, 0.6 + Math.random() * 2.2, Math.sin(angle) * speed),
+        size: 0.4 + Math.random() * 0.9,
+      };
+    });
+  }
+
+  private updateDust(dt: number) {
+    this.dusty += dt;
+    this.dust.visible = this.dusty < DUST_SECONDS;
+    if (!this.dust.visible) return;
+    const left = 1 - this.dusty / DUST_SECONDS;
+    this.dust.material.opacity = left * 0.8;
+    const matrix = new THREE.Matrix4();
+    this.grains.forEach(({ at, speed, size }, i) => {
+      speed.y -= 9 * dt;
+      speed.x *= 1 - 3 * dt;
+      speed.z *= 1 - 3 * dt;
+      at.addScaledVector(speed, dt);
+      at.y = Math.max(at.y, this.floor + 0.02);
+      this.dust.setMatrixAt(i, matrix.makeScale(size, size, size).setPosition(at));
+    });
+    this.dust.instanceMatrix.needsUpdate = true;
+  }
+
   update(dt: number) {
+    this.updateDust(dt);
     this.snapping += dt;
     const t = this.snapping / SNAP_SECONDS;
     this.lines.visible = t < 1;

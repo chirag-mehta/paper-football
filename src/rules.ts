@@ -151,3 +151,32 @@ function distanceTo(player: Player, from: Point, direction: Point): number {
   }
   return nearest;
 }
+
+// --- Chances ---
+// How much of the goal is open from here: the widest gap you could aim at, in degrees.
+export function openGoal(ball: Ball, players: Player[]): number {
+  const end = attackingEnd(ball.team);
+  const steps = 60;
+  let widest = 0;
+  let from: number | null = null;
+  for (let i = 0; i <= steps; i++) {
+    const x = (i / steps - 0.5) * GOAL_WIDTH * 0.99 - ball.x;
+    const z = end - ball.z;
+    const length = Math.hypot(x, z);
+    if (length < 0.01) return 0;
+    const direction = { x: x / length, z: z / length };
+    const { result } = shoot(ball, direction, players);
+    const goesIn = result.kind === "goal" && result.scorer === ball.team;
+    const angle = (Math.atan2(x, Math.abs(z)) * 180) / Math.PI;
+    if (!goesIn) from = null;
+    else widest = Math.max(widest, angle - (from ??= angle));
+  }
+  return widest;
+}
+
+// Is this kick heading for the goal, or just past a post? Somebody may still be in the way.
+export function onTarget(ball: Ball, direction: Point): boolean {
+  if (ball.restart === "kick-off" || ball.restart === "throw-in") return false;
+  const reach = (attackingEnd(ball.team) - ball.z) / direction.z;
+  return reach > 0 && Math.abs(ball.x + direction.x * reach) < GOAL_WIDTH / 2 + 0.45;
+}

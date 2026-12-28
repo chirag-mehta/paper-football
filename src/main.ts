@@ -15,10 +15,11 @@ import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
 import {
   type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, MIN_DISTANCE, ORDER, type Player, type Point, type Shot, type Team,
-  attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot,
+  attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot, onTarget, openGoal,
 } from "./rules";
 import { Practice } from "./practice";
 import { type Match, forgetMatch, loadMatch, loadNames, saveMatch, saveNames } from "./save";
+import { SetPieces } from "./objects/setpieces";
 import { Sound } from "./sound";
 import { View, easeInOut } from "./view";
 
@@ -45,16 +46,30 @@ const FLICK = {
   mark: 0.65, // how long a mark it leaves, in page units
 };
 const RULER = {
-  wait: 0.7, // look at the mark first
-  settle: 0.6, // the ruler arriving, and a moment to look along it
-  pause: 0.55, // a moment to see what it hit
+  wait: 0.5, // look at the mark first
+  settle: 0.45, // the ruler arriving, and a moment to look along it
+  pause: 0.5, // a moment to see what it hit
 };
 const ROLL = {
-  slow: 2, // page units per second, as it sets off
-  fast: 8,
-  arriving: 4.5,
+  slow: 3, // page units per second, as it sets off
+  fast: 10,
+  arriving: 5,
   speedUp: 0.2, // seconds
   slowDown: 1.6, // page units before the end
+};
+// A chance to score changes everything: how it looks, how it sounds and how time passes.
+const CHANCE = {
+  gap: 8, // degrees of open goal that make a real chance
+  nerves: 0.3, // how tense it is before you even touch the pencil
+  slowFrom: 2.6, // a shot slows down this close to the goal line, in page units
+  slowest: 1.5, // page units per second
+  verdict: 1.15, // seconds to take in a save or a miss
+};
+const FREEZE = { kick: 0.045, shot: 0.1, goal: 0.16 }; // seconds that time stands still, so you feel the hit
+const FLIGHT = { // throws and corners go through the air
+  wait: 0.1,
+  "throw-in": { height: 0.5, perUnit: 0.13, seconds: 0.42, perUnitSeconds: 0.075 },
+  corner: { height: 0.7, perUnit: 0.3, seconds: 0.6, perUnitSeconds: 0.11 },
 };
 const KICK_OFF = "Kick off! Play it back to your team";
 const STUBBORN = 2; // degrees: how far the pencil gives if you lean it the wrong way at a kick-off
@@ -136,7 +151,9 @@ scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model, fingers[1].m
 
 const fans = new Fans(); // the crowd behind the goals
 const sparks = new Sparks(PAGE_Y); // paper thrown after a goal, and the snap of a kick
-scene.add(fans.group, sparks.group);
+const setPieces = new SetPieces(); // the corner flag, the thrower and the highlighter
+setPieces.group.position.y = PAGE_Y;
+scene.add(fans.group, sparks.group, setPieces.group);
 const sound = new Sound();
 
 // --- Game state: the facts about the current game ---
@@ -157,8 +174,11 @@ const game = {
   swing: new THREE.Vector2(), // how fast that is changing
   passes: 0, // in a row, without losing the ball
   touched: 0, // when the pencil was last held, on this turn
+  chance: 0, // how good a chance this is to score, from 0 to 1
+  creaked: 0, // how far the pencil had leaned when it last creaked, in degrees
+  freeze: 0, // seconds left of time standing still
   waveAt: Infinity, // when to start a Mexican wave, on this turn
-  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "arrived"; rolled: number }) | null,
+  shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading" | "flying" | "arrived"; rolled: number; onTarget: boolean }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
 
@@ -179,7 +199,7 @@ const menu = document.querySelector<HTMLFormElement>("#menu")!;
 const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-view.cutsOnly = fans.still = sparks.still = guide.still = lessMotion.matches;
+view.cutsOnly = fans.still = sparks.still = guide.still = setPieces.still = lessMotion.matches;
 
 // First the intro, then the menu, where the pencils practise little moves under the label.
 const cover = { ink: notebook.ink, y: COVER_Y };
@@ -359,6 +379,8 @@ renderer.domElement.addEventListener("pointerdown", (event) => {
   trackMouse(event);
   if (event.button !== 0 || game.screen !== "aiming" || !overPencil()) return;
   game.grabbed = game.mouse!.clone();
+  game.creaked = 0;
+  sound.grab();
   game.luck = 1 + (Math.random() - 0.5) * 2 * FLICK.surprise;
 });
 // Let go before the pencil slips, and nothing happens.
@@ -460,8 +482,16 @@ function giveBall(ball: Ball, message: string) {
   game.touched = 0;
   game.waveAt = Math.random() < WAVE_CHANCE ? 3.5 : Infinity;
 
-  announceTurn(team, `${game.names[team]}'s turn`);
+  const chance = openGoal(ball, game.players) >= CHANCE.gap;
+  const winning = chance && game.score[team] === GOALS_TO_WIN - 1;
+  game.chance = winning ? 1 : chance ? 0.7 : ball.restart === "corner" ? 0.35 : 0;
+  setPieces.prepare(ball, chance);
+  const name = game.names[team];
+  announceTurn(team, winning ? `${name}, this could win it!` : chance ? `${name}, a chance to score!` : `${name}'s turn`);
+  hud.classList.toggle("chance", chance);
   hint.textContent = message;
+  if (ball.restart === "corner") shout("Corner!", team);
+  if (ball.restart === "throw-in") shout("Throw-in!", team);
   scoreText.hidden = false;
   hud.classList.add("kicking");
   teamPencils[otherTeam(team)].rest();
@@ -535,12 +565,20 @@ function updateAiming(dt: number) {
     fans.wave();
     sound.gasp();
   }
-  sound.clapping = game.time - game.touched > PATIENCE;
+  const corner = game.ball.restart === "corner"; // everyone claps along to a corner
+  sound.clapping = !grabbed && (corner || game.time - game.touched > PATIENCE);
 
   const leaning = lean.clone().add(tremble(game.pressure));
   const angle = leaning.length();
   const limit = THREE.MathUtils.lerp(FLICK.slips[0], FLICK.slips[1], game.pressure) * game.luck;
-  feelTension(game.pressure * (0.35 + 0.65 * Math.min(angle / limit, 1)));
+  const near = Math.min(angle / limit, 1);
+  feelTension(Math.max(game.pressure * (0.35 + 0.65 * near), game.chance * CHANCE.nerves));
+  sound.heart = game.chance * (0.35 + 0.65 * game.pressure);
+  view.push = THREE.MathUtils.damp(view.push, game.pressure * (0.5 + game.chance * 0.5), 6, dt);
+  if (grabbed && angle > game.creaked + 2.5) {
+    game.creaked = angle;
+    sound.creak(near);
+  }
 
   const pencil = teamPencils[team];
   const tilt = THREE.MathUtils.degToRad(angle);
@@ -549,13 +587,22 @@ function updateAiming(dt: number) {
   if (!pencil.busy) {
     const spot = pencil.top;
     if (!grabbed) spot.y += 0.22 + Math.sin(game.time * 3) * 0.05; // hovering, ready to press
-    fingers[team].press(spot, view.onScreen(0.8, 0, 0.6), game.pressure);
+    const left = goalOnTheRight(game.ball); // never cover the goal with your hand
+    fingers[team].press(spot, view.onScreen(left ? -0.8 : 0.8, 0, 0.6), game.pressure, left);
   }
   renderer.domElement.style.cursor = grabbed ? "grabbing" : overPencil() ? "grab" : "";
 
   // It slips exactly opposite to the way it leans at that moment. There is no hidden luck in that.
   const direction = { x: -away.x, z: -away.y };
-  if (grabbed && angle > limit && mayKick(game.ball, direction)) flick(direction);
+  if (!grabbed || angle <= limit) return;
+  if (mayKick(game.ball, direction)) flick(direction);
+  else if (!forward) hint.textContent = "Aim onto the pitch";
+}
+
+// From the edge of the pitch we look across the box, so the goal is on one side.
+function goalOnTheRight({ team, restart, x }: Ball) {
+  if (restart !== "corner" && restart !== "throw-in") return false;
+  return x * attackingEnd(team) < 0;
 }
 
 // Your hand trembles more as you press harder.
@@ -582,7 +629,12 @@ function flick(direction: Point) {
   const start = { x, z };
   const shot = shoot(game.ball, direction, game.players);
   const length = Math.hypot(shot.end.x - x, shot.end.z - z);
-  game.shot = { ...shot, start, direction, length, step: "mark", rolled: Math.min(FLICK.mark + BALL_RADIUS, length) };
+  const flies = game.ball.restart === "throw-in" || game.ball.restart === "corner";
+  game.shot = {
+    ...shot, start, direction, length, step: "mark",
+    rolled: flies ? 0 : Math.min(FLICK.mark + BALL_RADIUS, length),
+    onTarget: onTarget(game.ball, direction),
+  };
   goTo("shooting");
   saveShot(shot);
   hint.textContent = "";
@@ -594,7 +646,15 @@ function flick(direction: Point) {
   sing(null); // everyone watches the ball
   sound.kick();
   sparks.snap(start, team);
-  football.strike(start, direction, game.shot.rolled); // it stops just past the mark, so you can still see the line
+  setPieces.release();
+  sound.heart = 0;
+  view.push = 0;
+  const { onTarget: shooting } = game.shot;
+  sparks.puff(start, direction, shooting ? 1 : 0.4);
+  view.jolt(direction, shooting ? 0.34 : 0.16);
+  game.freeze = shooting ? FREEZE.shot : FREEZE.kick;
+  if (flies) football.face(direction);
+  else football.strike(start, direction, game.shot.rolled); // it stops just past the mark, so you can still see the line
 }
 
 // Save what the kick leads to straight away, so nobody can take it back by reloading.
@@ -628,6 +688,27 @@ function updateShooting(dt: number) {
   const shot = game.shot!;
   const { start, direction, length } = shot;
 
+  // Throws and corners don't need the ruler. You see them fly.
+  const { restart } = game.ball;
+  if (shot.step === "mark" && (restart === "throw-in" || restart === "corner")) {
+    if (game.time < FLIGHT.wait) return;
+    shot.step = "flying";
+    game.time = 0;
+    sound.whoosh();
+    teamPencils[game.ball.team].rest();
+    if (!view.canSee(shot.end)) view.wholePitch();
+  }
+  if (shot.step === "flying" && (restart === "throw-in" || restart === "corner")) {
+    const { height, perUnit, seconds, perUnitSeconds } = FLIGHT[restart];
+    const t = Math.min(game.time / (seconds + length * perUnitSeconds), 1);
+    const spot = { x: start.x + direction.x * length * t, z: start.z + direction.z * length * t };
+    football.flyTo(spot, 4 * t * (1 - t) * (height + length * perUnit), dt);
+    if (t < 1) return;
+    shot.step = "arrived";
+    game.time = 0;
+    arrive(shot);
+  }
+
   if (shot.step === "mark" && game.time > RULER.wait) {
     shot.step = "ruler";
     teamPencils[game.ball.team].rest();
@@ -638,7 +719,7 @@ function updateShooting(dt: number) {
     game.time = 0;
     ruler.lay(start, direction, length);
     sound.ruler();
-    if (shot.result.kind === "goal" || length > 4) sound.gasp();
+    if (shot.onTarget) sound.gasp(); // whether or not it goes in
   }
   if (shot.step === "reading" && game.time > RULER.settle) {
     const left = length - shot.rolled;
@@ -646,8 +727,18 @@ function updateShooting(dt: number) {
       THREE.MathUtils.lerp(ROLL.slow, ROLL.fast, Math.min((game.time - RULER.settle) / ROLL.speedUp, 1)),
       THREE.MathUtils.lerp(ROLL.arriving, ROLL.fast, Math.min(left / ROLL.slowDown, 1)),
     );
+    // A shot slows down as it gets near the goal, while a heart beats faster. Goals, saves and
+    // near misses all start the same way, so you only find out at the very end.
+    const at = { x: start.x + direction.x * shot.rolled, z: start.z + direction.z * shot.rolled };
+    const toGoal = Math.abs(attackingEnd(game.ball.team) - at.z);
+    const suspense = shot.onTarget ? THREE.MathUtils.clamp(1 - (toGoal - 0.5) / (CHANCE.slowFrom - 0.5), 0, 1) : 0;
+    if (shot.onTarget) {
+      view.chase(at, direction);
+      feelTension(0.25 + suspense * 0.6);
+      sound.heart = 0.3 + suspense * 0.7;
+    }
     const before = shot.rolled;
-    shot.rolled = Math.min(shot.rolled + speed * dt, length);
+    shot.rolled = Math.min(shot.rolled + THREE.MathUtils.lerp(speed, CHANCE.slowest, suspense ** 0.5) * dt, length);
     if (Math.floor(shot.rolled * 2) > Math.floor(before * 2)) sound.tick(shot.rolled);
     football.rollTo({ x: start.x + direction.x * shot.rolled, z: start.z + direction.z * shot.rolled }, dt);
     if (shot.rolled === length) {
@@ -656,7 +747,8 @@ function updateShooting(dt: number) {
       arrive(shot);
     }
   }
-  if (shot.step === "arrived" && game.time > RULER.pause) {
+  const shotMissed = shot.onTarget && shot.result.kind === "ball";
+  if (shot.step === "arrived" && game.time > (shotMissed ? CHANCE.verdict : shot.result.kind === "goal" ? 0.3 : RULER.pause)) {
     ruler.lift();
     finishShot(shot);
   }
@@ -664,12 +756,30 @@ function updateShooting(dt: number) {
 
 // What the ball does when it gets there.
 function arrive({ result, end }: Shot) {
+  const { direction, onTarget } = game.shot!;
   football.stop();
+  sound.heart = 0;
+  feelTension(0);
   if (result.kind === "goal") {
     sparks.snap(end, result.scorer);
+    football.hitNet(direction);
+    sound.net();
+    view.jolt(direction, 0.5);
+    game.freeze = FREEZE.goal;
     return;
   }
   const { player, team, restart } = result.ball;
+  if (onTarget) {
+    // So close to a goal, and then not. Say which way it went.
+    const saved = player?.keeper && !restart;
+    shout(saved ? "Saved!" : restart ? "So close!" : team === game.ball.team ? "Still alive!" : "Blocked!", saved ? team : game.ball.team);
+    sound.groan();
+    if (saved) fans.celebrate(team, 1.2);
+    if (!restart) {
+      sound.thud();
+      view.jolt(direction, 0.28);
+    }
+  } else if (!restart) sound.thud(team === game.ball.team ? 0.4 : 0.7);
   if (restart || !player) {
     football.rubOut(); // out of play. It is drawn again where play restarts
     return;
@@ -677,6 +787,15 @@ function arrive({ result, end }: Shot) {
   const stolen = team !== game.ball.team;
   football.caught(player, stolen);
   if (stolen) sparks.snap(player, team);
+}
+
+// One or two big words that come and go.
+const shoutText = document.querySelector<HTMLDivElement>("#shout")!;
+function shout(words: string, team: Team) {
+  const line = document.createElement("span"); // a new element, so its animation replays
+  line.className = `team${team}`;
+  line.textContent = words;
+  shoutText.replaceChildren(line);
 }
 
 function finishShot({ result }: Shot) {
@@ -854,6 +973,10 @@ view.beforeCut = () => {
 // --- Game loop ---
 // dt = seconds since the last frame.
 function update(dt: number) {
+  if (game.freeze > 0 && !lessMotion.matches) {
+    game.freeze -= dt;
+    return;
+  }
   game.time += dt;
   pencil.update(dt);
   teamPencils[1].update(dt);
@@ -865,6 +988,7 @@ function update(dt: number) {
   ruler.update(dt);
   intro.update(dt);
   sparks.update(dt);
+  setPieces.update(dt);
   sound.update(pencil.scribbling || teamPencils[1].scribbling || teamPencils[2].scribbling);
   if (game.screen === "menu") updateMenu(dt);
   else if (game.screen === "opening") updateOpening();

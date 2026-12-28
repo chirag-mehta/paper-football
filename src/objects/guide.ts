@@ -17,7 +17,7 @@ export const benchSpot = (team: Team, number: number) => ({
 });
 
 // The outline of a player: a circle for team 1, a cross for team 2.
-function outline(team: Team, material: THREE.Material) {
+export function outline(team: Team, material: THREE.Material) {
   const shape = new THREE.Group();
   shape.rotation.x = -Math.PI / 2;
   if (team === 1) {

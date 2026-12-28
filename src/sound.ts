@@ -52,6 +52,8 @@ export class Sound {
   private mood: Mood = "menu";
   private strain = 0;
   private nextRoll = 0;
+  private nextBeat = 0;
+  heart = 0; // how hard a heart is beating, from 0 to 1. For moments that matter
   private step = 0;
   private stepTime = 0;
   muted = localStorage.getItem("muted") === "yes";
@@ -188,6 +190,11 @@ export class Sound {
       this.stepTime += 60 / this.tempo / 4;
       this.played += 0.25;
     }
+    if (this.heart > 0.05 && now > this.nextBeat) {
+      this.drum(now, 46, 0.5 + this.heart * 0.7, this.effects);
+      this.drum(now + 0.16, 40, 0.35 + this.heart * 0.5, this.effects);
+      this.nextBeat = now + 60 / (62 + this.heart * 75);
+    }
     if (this.strain > 0.05 && now > this.nextRoll) {
       this.drum(now, 75 + this.strain * 40, 0.1 + this.strain * 0.35, this.effects);
       this.nextRoll = now + 0.24 - this.strain * 0.17;
@@ -239,6 +246,39 @@ export class Sound {
       this.wood(at + 0.2, 0.35); // the pencil hits the page, and bounces
       this.wood(at + 0.32, 0.18);
       this.wood(at + 0.4, 0.08);
+    });
+  }
+
+  // Your finger lands on the rubber.
+  grab() {
+    this.now((at) => this.wood(at, 0.22, 420));
+  }
+  // The pencil creaks as it leans. near: how close it is to slipping, from 0 to 1.
+  creak(near: number) {
+    this.now((at) => {
+      this.wood(at, 0.07 + near * 0.16, 620 + near * 900);
+      this.burst(at, 2600, 0.03, 0.05 + near * 0.12, this.effects, 6);
+    });
+  }
+  // A ball in the air, and a ball landing.
+  whoosh() {
+    this.now((at) => {
+      this.burst(at, 700, 0.4, 0.7, this.effects, 0.9);
+      this.burst(at + 0.05, 1500, 0.3, 0.35, this.effects, 1.2);
+    });
+  }
+  thud(power = 1) {
+    this.now((at) => {
+      this.drum(at, 80, 0.8 * power, this.effects);
+      this.burst(at, 900, 0.07, 0.7 * power, this.effects, 0.8);
+    });
+  }
+  // The ball in the net: a stretch, and the ropes shaking.
+  net() {
+    this.now((at) => {
+      this.drum(at, 70, 0.9, this.effects);
+      this.burst(at, 2300, 0.38, 1, this.effects, 0.7);
+      this.burst(at + 0.08, 4800, 0.3, 0.5, this.effects, 0.9);
     });
   }
 

@@ -3,7 +3,7 @@ import type { Point } from "../rules";
 
 // The ball: a little football drawn in pencil. It sits right on top of whoever has it, shoots off
 // when the pencil slips, and then rolls along the edge of the ruler. It is a drawing, so it
-// never leaves the paper: no shadow, no bouncing, only rolling and squashing.
+// stays flat on the paper. Only throws and corners peel off the page and fly.
 
 export const BALL_RADIUS = 0.27; // just big enough to cover a player's mark
 const TURN = 2.2; // page units for one full roll
@@ -33,6 +33,9 @@ export class Football {
   private slide: { from: Point; to: Point; time: number } | null = null;
   private size = 1;
   private shown = true;
+  private height = 0; // above the page
+  private shadow: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  private net: { to: Point; from: Point; time: number } | null = null;
 
   constructor() {
     this.drawing = new THREE.Mesh(
@@ -49,7 +52,13 @@ export class Football {
       this.streaks.add(streak);
     }
     this.aimed.add(this.drawing, this.streaks);
-    this.group.add(this.aimed);
+    this.shadow = new THREE.Mesh(
+      new THREE.CircleGeometry(BALL_RADIUS, 32),
+      new THREE.MeshBasicMaterial({ color: "#3b3428", transparent: true, depthWrite: false }),
+    );
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.y = 0.004;
+    this.group.add(this.shadow, this.aimed);
     this.group.visible = false;
   }
 
@@ -58,7 +67,8 @@ export class Football {
     const { position } = this.group;
     if (!this.shown || !this.group.visible || Math.hypot(position.x - x, position.z - z) > 0.05) this.size = 0;
     this.group.visible = this.shown = true;
-    this.strikes = this.slide = null;
+    this.strikes = this.slide = this.net = null;
+    this.height = 0;
     position.x = x;
     position.z = z;
     this.speed = 0;
@@ -82,9 +92,29 @@ export class Football {
     position.z = z;
   }
 
+  // Through the air. height: above the page.
+  flyTo(spot: Point, height: number, dt: number) {
+    this.strikes = null;
+    this.rollTo(spot, dt);
+    this.height = height;
+  }
+  // Turn it to face the way it will fly.
+  face(direction: Point) {
+    this.heading = Math.atan2(-direction.z, direction.x);
+    this.squash(0.2);
+  }
+  // It hits the back of the net, which gives and then pushes it back.
+  hitNet(direction: Point) {
+    const { x, z } = this.group.position;
+    this.squash(0.3);
+    this.speed = 0;
+    this.net = { from: { x, z }, to: { x: x + direction.x * 0.3, z: z + direction.z * 0.3 }, time: 0 };
+  }
+
   // Somebody has it: it thumps into them, and settles on top of them.
   caught(to: Point, hard: boolean) {
     this.squash(hard ? 0.28 : 0.15);
+    this.height = 0;
     this.slide = { from: { x: this.group.position.x, z: this.group.position.z }, to, time: 0 };
     this.speed = 0;
   }
@@ -121,6 +151,20 @@ export class Football {
       this.group.position.z = THREE.MathUtils.lerp(from.z, to.z, t);
       if (t === 1) this.slide = null;
     }
+
+    if (this.net) {
+      const { from, to } = this.net;
+      this.net.time += dt;
+      const give = Math.exp(-this.net.time * 7) * Math.sin(Math.min(this.net.time * 16, Math.PI * 3)) * 0.8
+        + 0.35 * (1 - Math.exp(-this.net.time * 14));
+      this.group.position.x = THREE.MathUtils.lerp(from.x, to.x, give);
+      this.group.position.z = THREE.MathUtils.lerp(from.z, to.z, give);
+    }
+    this.aimed.position.y = this.height;
+    this.shadow.visible = this.height > 0.02;
+    this.shadow.position.x = this.height * 0.3; // the sun is on the left
+    this.shadow.position.z = this.height * 0.2;
+    this.shadow.material.opacity = 0.32 / (1 + this.height * 0.5);
 
     this.squashed.time += dt;
     const press = this.squashed.amount * Math.cos(Math.min(this.squashed.time / SQUASH_SECONDS, 1) * Math.PI * 1.5)
