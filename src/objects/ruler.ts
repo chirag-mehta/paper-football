@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import type { Point } from "../rules";
+import { PAGE_WIDTH } from "./paper";
 
 // A see-through plastic ruler. It is laid along the mark from a flick, to find out where the ball went.
 
 const WIDTH = 1.05;
-const SIZES = [6, 9, 12]; // page units. We pick the shortest one that reaches.
+const SIZES = [6, 9, 12, 16]; // page units. We pick the shortest one that reaches.
 const SPARE = 0.5; // how far it pokes out past the end of the shot
 const HEIGHT = 0.03; // above the page
 const LAY_SECONDS = 0.38;
 const LIFT_SECONDS = 0.22;
-const RINGS_X = -3.9; // the binding starts here, so try not to lie across it
+const RINGS_X = -PAGE_WIDTH / 2 + 0.35; // the binding starts here, so try not to lie across it
 
 const mix = THREE.MathUtils.lerp;
 

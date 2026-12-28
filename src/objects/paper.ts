@@ -7,12 +7,12 @@ import * as THREE from "three";
 // Positions on the page are in "page units": x goes left to right, z goes top
 // to bottom, and (0, 0) is the middle.
 
-export const PAGE_WIDTH = 8.5;
-export const PAGE_HEIGHT = 12;
+export const PAGE_WIDTH = 11;
+export const PAGE_HEIGHT = 15.5;
 export const LINE_GAP = 0.5;
 export const RING_GAP = 0.4; // between the holes of the wire binding
 
-const PIXELS_PER_UNIT = 170;
+const PIXELS_PER_UNIT = 150;
 const W = PAGE_WIDTH * PIXELS_PER_UNIT;
 const H = PAGE_HEIGHT * PIXELS_PER_UNIT;
 
@@ -31,7 +31,7 @@ function paintPaper() {
   ctx.fillRect(0, 0, W, H);
 
   // Paper grain
-  for (let i = 0; i < 26000; i++) {
+  for (let i = 0; i < 40000; i++) {
     ctx.fillStyle = Math.random() < 0.5 ? "rgba(120,95,60,0.05)" : "rgba(255,255,255,0.22)";
     ctx.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 4, 1 + Math.random());
   }

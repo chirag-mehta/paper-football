@@ -6,11 +6,12 @@ import { Ink, PAGE_HEIGHT, PAGE_WIDTH, RING_GAP, makeCanvas } from "./paper";
 const THICKNESS = 0.34;
 export const PAGE_Y = THICKNESS + 0.01;
 export const COVER_Y = THICKNESS + 0.1;
+export const COVER_SCALE = PAGE_HEIGHT / 12; // the label, title and doodles grow with the notebook
 
 function paintCover() {
   const ctx = makeCanvas();
   const { width, height } = ctx.canvas;
-  const px = width / PAGE_WIDTH;
+  const px = (width / PAGE_WIDTH) * COVER_SCALE;
 
   // Brown cardboard with flecks in it
   ctx.fillStyle = "#cfa673";

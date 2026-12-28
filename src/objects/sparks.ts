@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Point, Team } from "../rules";
 import { TEAM_COLORS } from "./guide";
+import { PAGE_HEIGHT, PAGE_WIDTH } from "./paper";
 
 // Short-lived things: torn paper thrown in the air after a goal, and the snap of a kick.
 
@@ -47,7 +48,7 @@ export class Sparks {
     this.scraps = Array.from({ length: SCRAPS }, (_, i) => {
       this.paper.setColorAt(i, colors[i % colors.length]);
       return {
-        at: new THREE.Vector3(spread(8), 0.8 + Math.random(), Math.sign(end) * 6.4 + spread(1)),
+        at: new THREE.Vector3(spread(PAGE_WIDTH), 0.8 + Math.random(), Math.sign(end) * (PAGE_HEIGHT / 2 + 0.4) + spread(1)),
         speed: new THREE.Vector3(spread(4), 3.5 + Math.random() * 3.5, -Math.sign(end) * (1 + Math.random() * 6)),
         spin: new THREE.Vector3(spread(14), spread(14), spread(14)),
         turn: new THREE.Euler(spread(6), spread(6), spread(6)),
@@ -94,7 +95,7 @@ export class Sparks {
     const leaving = THREE.MathUtils.clamp((SCRAP_SECONDS - this.fallen) / 0.7, 0, 1); // shrink away at the end
     this.scraps.forEach((scrap, i) => {
       const { at, speed, spin, turn: angle, size } = scrap;
-      const onPage = Math.abs(at.x) < 4.25 && Math.abs(at.z) < 6;
+      const onPage = Math.abs(at.x) < PAGE_WIDTH / 2 && Math.abs(at.z) < PAGE_HEIGHT / 2;
       const ground = (onPage ? this.floor : 0) + 0.02;
       if (at.y > ground) {
         speed.y = Math.max(speed.y - GRAVITY * dt, -1.3 - size * 0.5); // paper falls slowly

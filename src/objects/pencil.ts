@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Ink } from "./paper";
+import { type Ink, PAGE_WIDTH } from "./paper";
 
 // A pencil that works through a list of jobs: draw this, rub that out, wait.
 
@@ -119,7 +119,7 @@ export class Pencil {
     private style: PencilStyle,
   ) {
     this.model = buildModel(style);
-    this.resting = { x: 7.5, y: RADIUS, z: style.restZ, flip: 0, rest: 1 };
+    this.resting = { x: PAGE_WIDTH / 2 + 3.3, y: RADIUS, z: style.restZ, flip: 0, rest: 1 };
     this.pose = { ...this.resting };
     this.place();
   }
@@ -197,7 +197,7 @@ export class Pencil {
   }
   // Wait in the air, off to the side.
   hover() {
-    this.jobs.push({ kind: "go", to: { x: 6.5, y: 2.5, z: 0, flip: 0, rest: 0 } });
+    this.jobs.push({ kind: "go", to: { x: PAGE_WIDTH / 2 + 2.3, y: 2.5, z: 0, flip: 0, rest: 0 } });
   }
 
   // Drop everything and be ready for new jobs, from wherever the pencil is now.

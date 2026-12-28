@@ -5,8 +5,8 @@ import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
 import { BALL_RADIUS, Football } from "./objects/football";
 import { Guide, TEAM_COLORS } from "./objects/guide";
-import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
-import { Paper } from "./objects/paper";
+import { COVER_SCALE, COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
+import { PAGE_HEIGHT, PAGE_WIDTH, Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
 import { Planes } from "./objects/planes";
 import { Ruler } from "./objects/ruler";
@@ -20,13 +20,13 @@ import { Sound } from "./sound";
 import { View, easeInOut } from "./view";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
-const TITLE_SPEED = 17; // page units per second
+const TITLE_SPEED = 22; // page units per second
 const OPENING = {
   cover: [0.1, 1.3], // when the cover starts and stops turning
   camera: [0.5, 2],
   pencil: 1.2, // when the pencil comes in to draw the pitch
 };
-const PITCH_DRAWING_SPEED = 34;
+const PITCH_DRAWING_SPEED = 44;
 const FLICK = {
   build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
   slips: [27, 10], // how far the pencil can lean before it slips, in degrees: barely pressed, and fully pressed
@@ -76,8 +76,8 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.radius = 4;
 sun.shadow.normalBias = 0.02;
-sun.shadow.camera.left = sun.shadow.camera.bottom = -14;
-sun.shadow.camera.right = sun.shadow.camera.top = 14;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -17;
+sun.shadow.camera.right = sun.shadow.camera.top = 17;
 scene.add(sun);
 
 const fill = new THREE.DirectionalLight("#ffffff", 0.7); // softens the side facing us
@@ -175,10 +175,10 @@ const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 view.cutsOnly = fans.still = sparks.still = lessMotion.matches;
 
 function writeWord(word: string, z: number) {
-  const scale = 0.075;
+  const scale = 0.075 * COVER_SCALE;
   let x = (-wordWidth(word) * scale) / 2;
   for (const character of word) {
-    pencil.draw(letter(character), { x, z, scale, speed: TITLE_SPEED, width: 0.095 });
+    pencil.draw(letter(character), { x, z, scale, speed: TITLE_SPEED, width: 0.095 * COVER_SCALE });
     x += letterWidth(character) * scale;
   }
 }
@@ -186,12 +186,13 @@ function writeWord(word: string, z: number) {
 // While the menu waits, the pencil keeps doodling under the label.
 let doodleCount = 0;
 function doodle() {
-  const x = doodleCount % 2 === 0 ? 2.1 : -2.1;
-  const z = 4.35;
-  if (doodleCount >= 2) pencil.rubOut(x, z, 2.5, 2.7, 0.6, 24);
+  const scale = COVER_SCALE;
+  const x = (doodleCount % 2 === 0 ? 2.1 : -2.1) * scale;
+  const z = 4.35 * scale;
+  if (doodleCount >= 2) pencil.rubOut(x, z, 2.5 * scale, 2.7 * scale, 0.75, 30);
   const { lines, dashed } = DOODLES[doodleCount % DOODLES.length];
-  pencil.draw(lines, { x, z });
-  if (dashed) pencil.draw(dashed, { x, z, dashed: true });
+  pencil.draw(lines, { x, z, scale });
+  if (dashed) pencil.draw(dashed, { x, z, scale, dashed: true });
   pencil.wait(0.7);
   doodleCount++;
 }
@@ -332,7 +333,7 @@ function updatePlacing() {
   const { x, z } = spot;
   const team = ORDER[game.turn];
   const problem = whyNot(x, z, game.players);
-  const nearPage = Math.abs(x) < 4.25 && Math.abs(z) < 6;
+  const nearPage = Math.abs(x) < PAGE_WIDTH / 2 && Math.abs(z) < PAGE_HEIGHT / 2;
 
   if (nearPage) teamPencils[team].aim(x, z);
   guide.preview(nearPage ? { x, z, team, allowed: !problem } : null);
@@ -740,13 +741,13 @@ function resize() {
 
   // The form is sized in page units too, so it always lines up with the label.
   const unit = view.resize(window.innerWidth, window.innerHeight);
-  document.documentElement.style.setProperty("--unit", `${unit * 1.026}px`);
+  document.documentElement.style.setProperty("--unit", `${unit * COVER_SCALE * 1.026}px`);
 }
 window.addEventListener("resize", resize);
 resize();
 
-writeWord("Paper", -3.75);
-writeWord("Football", -1.75);
+writeWord("Paper", -3.75 * COVER_SCALE);
+writeWord("Football", -1.75 * COVER_SCALE);
 if (lessMotion.matches) {
   planes.launching = false;
   doodle();
