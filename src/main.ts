@@ -203,7 +203,6 @@ function startPlacing() {
 
 function addPlayer(player: Player) {
   game.players.push(player);
-  if (!player.keeper) guide.addSpacing(player);
   const { x, z, team } = player;
   teamPencils[team].draw(playerMark(player), { x, z, speed: 9, width: 0.075 });
   if (lessMotion.matches) teamPencils[team].finish();

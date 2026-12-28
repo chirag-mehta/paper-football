@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {
-  BOX_DEPTH, BOX_WIDTH, CENTRE_RADIUS, GOAL_WIDTH, MIN_DISTANCE, PITCH_HEIGHT, PITCH_WIDTH, PLAYER_RADIUS,
-  type Player, type Team,
+  BOX_DEPTH, BOX_WIDTH, CENTRE_RADIUS, GOAL_WIDTH, PITCH_HEIGHT, PITCH_WIDTH, PLAYER_RADIUS,
+  type Team,
 } from "../rules";
 import { PAGE_HEIGHT, PAGE_WIDTH, makeCanvas } from "./paper";
 
@@ -49,7 +49,6 @@ export class Guide {
   readonly group = new THREE.Group();
   private names: Overlay;
   private blocked: Overlay;
-  private spacing = new THREE.Group();
   // The preview under the mouse: a circle for team 1, a cross for team 2
   private ghost = new THREE.Group();
   private ghostMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 });
@@ -73,7 +72,7 @@ export class Guide {
     this.ghost.rotation.x = -Math.PI / 2;
     this.ghost.position.y = 0.02;
     this.ghost.visible = false;
-    this.group.add(this.names.mesh, this.blocked.mesh, this.spacing, this.ghost);
+    this.group.add(this.names.mesh, this.blocked.mesh, this.ghost);
     this.paintBlocked();
   }
 
@@ -95,18 +94,6 @@ export class Guide {
     this.blocked.target = 1;
   }
 
-  // Players must also keep a little distance from each other.
-  addSpacing({ x, z }: Player) {
-    const reach = MIN_DISTANCE - PLAYER_RADIUS;
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(reach, 48),
-      new THREE.MeshBasicMaterial({ color: "#4a4650", transparent: true, opacity: 0.08, depthWrite: false }),
-    );
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.set(x, 0.008, z);
-    this.spacing.add(disc);
-  }
-
   // Show where the next player would stand.
   preview(spot: { x: number; z: number; team: Team; allowed: boolean } | null) {
     this.ghost.visible = spot !== null;
@@ -120,7 +107,6 @@ export class Guide {
 
   finishPlacing() {
     this.blocked.target = 0;
-    this.spacing.visible = false;
     this.preview(null);
   }
 
