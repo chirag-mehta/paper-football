@@ -1,3 +1,7 @@
+import {
+  BOX_DEPTH, BOX_WIDTH, CENTRE_RADIUS, GOAL_WIDTH, PITCH_HEIGHT, PITCH_WIDTH, type Player,
+} from "./rules";
+
 // Everything the pencil knows how to draw, written as SVG paths.
 // M = lift and move, L = straight line, C = curve, A = arc. x goes right, y goes down.
 
@@ -72,15 +76,29 @@ export const DOODLES: Doodle[] = [
 ];
 
 // --- The pitch, with a goal at the top and the bottom ---
-export const PITCH_WIDTH = 6.4;
-export const PITCH_HEIGHT = 10;
 const w = PITCH_WIDTH / 2;
 const h = PITCH_HEIGHT / 2;
+const boxX = BOX_WIDTH / 2;
+const boxZ = h - BOX_DEPTH;
+const goal = GOAL_WIDTH / 2;
 
 export const PITCH =
   box(-w, -h, PITCH_WIDTH, PITCH_HEIGHT) +
-  `M${-w} 0 L${w} 0` + circle(0, 0, 1) +
-  `M-1.6 ${-h} L-1.6 ${-h + 1.3} L1.6 ${-h + 1.3} L1.6 ${-h}` +
-  `M-0.8 ${-h} L-0.8 ${-h - 0.5} L0.8 ${-h - 0.5} L0.8 ${-h}` +
-  `M-1.6 ${h} L-1.6 ${h - 1.3} L1.6 ${h - 1.3} L1.6 ${h}` +
-  `M-0.8 ${h} L-0.8 ${h + 0.5} L0.8 ${h + 0.5} L0.8 ${h}`;
+  `M${-w} 0 L${w} 0` + circle(0, 0, CENTRE_RADIUS) +
+  `M${-boxX} ${-h} L${-boxX} ${-boxZ} L${boxX} ${-boxZ} L${boxX} ${-h}` +
+  `M${-goal} ${-h} L${-goal} ${-h - 0.5} L${goal} ${-h - 0.5} L${goal} ${-h}` +
+  `M${-boxX} ${h} L${-boxX} ${boxZ} L${boxX} ${boxZ} L${boxX} ${h}` +
+  `M${-goal} ${h} L${-goal} ${h + 0.5} L${goal} ${h + 0.5} L${goal} ${h}`;
+
+// --- Players: team 1 is a circle, team 2 is a cross. Drawn twice to look scribbled. ---
+export function playerMark(player: Player) {
+  const mark =
+    player.team === 1
+      ? circle(0, 0, 0.19) + circle(0.015, 0.01, 0.17)
+      : cross(0, 0, 0.18) + cross(0.02, 0.01, 0.17);
+  // Keepers stretch out two stick arms, with fingers.
+  const arms =
+    "M-0.22 0 L-0.58 -0.05 M-0.58 -0.05 L-0.68 -0.16 M-0.58 -0.05 L-0.71 -0.04 M-0.58 -0.05 L-0.67 0.08 " +
+    "M0.22 0 L0.58 -0.05 M0.58 -0.05 L0.68 -0.16 M0.58 -0.05 L0.71 -0.04 M0.58 -0.05 L0.67 0.08";
+  return player.keeper ? mark + arms : mark;
+}

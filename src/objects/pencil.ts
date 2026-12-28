@@ -31,12 +31,19 @@ type Pose = {
   rest: number; // 0 = held in the air, 1 = lying on the desk
 };
 
-const RESTING: Pose = { x: 5.3, y: RADIUS, z: -1.5, flip: 0, rest: 1 };
+// What makes one pencil different from another.
+export type PencilStyle = {
+  body: string;
+  lead: string;
+  ink: string; // colour of its marks, as "red,green,blue"
+  restZ: number; // where its tip lies when it is put down beside the notebook
+  lean?: [number, number, number]; // always tilt this way, like in a right hand
+};
 
 const mix = THREE.MathUtils.lerp;
 const easeInOut = (t: number) => t * t * (3 - 2 * t);
 
-function buildModel() {
+function buildModel(style: PencilStyle) {
   // Built standing up, with the tip at y = 0.
   const model = new THREE.Group();
   const part = (geometry: THREE.BufferGeometry, color: string, y: number, extra = {}) => {
@@ -52,9 +59,9 @@ function buildModel() {
   const cylinder = (top: number, bottom: number, height: number, sides = 24) =>
     new THREE.CylinderGeometry(top, bottom, height, sides);
 
-  part(cylinder(0.055, 0.012, 0.2), "#35343a", 0.1); // graphite
+  part(cylinder(0.055, 0.012, 0.2), style.lead, 0.1); // graphite
   part(cylinder(RADIUS * 0.96, 0.055, 0.45), "#e3b986", 0.425); // sharpened wood
-  part(cylinder(RADIUS, RADIUS, 3.3, 6), "#ffb81c", 2.3, { flatShading: true, roughness: 0.4 });
+  part(cylinder(RADIUS, RADIUS, 3.3, 6), style.body, 2.3, { flatShading: true, roughness: 0.4 });
   part(cylinder(RADIUS, RADIUS, 0.34), "#c3c7c9", 4.12, { metalness: 0.5, roughness: 0.35 });
   for (const y of [4.02, 4.12, 4.22]) {
     part(cylinder(RADIUS * 1.08, RADIUS * 1.08, 0.04), "#9da3a6", y, { metalness: 0.5 });
@@ -79,9 +86,11 @@ function toPoints(path: string, x: number, z: number, scale: number): Point[] {
 }
 
 export class Pencil {
-  readonly model = buildModel();
+  readonly model: THREE.Group;
   private jobs: Job[] = [];
-  private pose: Pose = { x: -2, y: 2.5, z: -6, flip: 0, rest: 0 };
+  private resting: Pose;
+  private pose: Pose;
+  private target: Point | null = null; // hover here when there is nothing to do
 
   // Progress through the current job
   private travel: { from: Pose; to: Pose; time: number; duration: number } | null = null;
@@ -90,7 +99,13 @@ export class Pencil {
   private distance = 0;
 
   // What we are drawing on, and how high it is above the desk
-  constructor(public surface: { ink: Ink; y: number }) {
+  constructor(
+    public surface: { ink: Ink; y: number },
+    private style: PencilStyle,
+  ) {
+    this.model = buildModel(style);
+    this.resting = { x: 5.4, y: RADIUS, z: style.restZ, flip: 0, rest: 1 };
+    this.pose = { ...this.resting };
     this.place();
   }
 
@@ -125,7 +140,17 @@ export class Pencil {
   }
   // Lie down on the desk beside the notebook.
   rest() {
-    this.jobs.push({ kind: "go", to: RESTING });
+    this.target = null;
+    this.jobs.push({ kind: "go", to: this.resting });
+  }
+  // Follow a point on the page whenever there is no job to do.
+  aim(x: number, z: number) {
+    this.target = { x, z };
+  }
+  // Leave the desk completely.
+  leave() {
+    this.jobs.push({ kind: "go", to: { x: 17, y: 4, z: -4, flip: 0, rest: 0 } });
+    this.run(() => (this.model.visible = false));
   }
   // Wait in the air, off to the side.
   hover() {
@@ -146,6 +171,15 @@ export class Pencil {
   update(dt: number) {
     let time = dt;
     while (time > 0 && this.jobs.length > 0) time = this.work(this.jobs[0], time);
+
+    if (!this.busy && this.target) {
+      const pull = 1 - Math.exp(-16 * dt); // close most of the gap, at any frame rate
+      this.pose.x = mix(this.pose.x, this.target.x, pull);
+      this.pose.z = mix(this.pose.z, this.target.z, pull);
+      this.pose.y = mix(this.pose.y, this.surface.y + 0.35, pull);
+      this.pose.flip = mix(this.pose.flip, 0, pull);
+      this.pose.rest = mix(this.pose.rest, 0, pull);
+    }
     this.place();
   }
 
@@ -222,7 +256,7 @@ export class Pencil {
       else if (!job.dashed || this.distance % 0.26 < 0.15) {
         // A tiny wobble keeps straight lines looking hand drawn.
         const wobble = Math.sin(this.distance * 2.1) * 0.012;
-        this.surface.ink.mark(this.pose.x + wobble, this.pose.z - wobble, job.width);
+        this.surface.ink.mark(this.pose.x + wobble, this.pose.z - wobble, job.width, this.style.ink);
       }
     }
     if (this.index < job.points.length - 1) return 0;
@@ -247,7 +281,7 @@ export class Pencil {
     // Lean away from the middle of the page so the names stay readable.
     const leanX = THREE.MathUtils.clamp(x * 0.16 + 0.12, -0.5, 0.55);
     const leanZ = THREE.MathUtils.clamp(z * 0.15, -0.45, 0.45);
-    const held = new THREE.Vector3(leanX, 0.85, leanZ).normalize();
+    const held = new THREE.Vector3(...(this.style.lean ?? [leanX, 0.85, leanZ])).normalize();
     const direction = held.lerp(new THREE.Vector3(0.08, 0, 1), rest).normalize();
 
     const axis = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 1, 0)).normalize();

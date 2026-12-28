@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import "@fontsource/patrick-hand";
-import { DOODLES, PITCH, letter, letterWidth, wordWidth } from "./drawings";
+import { DOODLES, PITCH, letter, letterWidth, playerMark, wordWidth } from "./drawings";
+import { Guide, TEAM_COLORS } from "./objects/guide";
 import { COVER_Y, Notebook, PAGE_Y } from "./objects/notebook";
 import { Paper } from "./objects/paper";
 import { Pencil } from "./objects/pencil";
 import { Planes } from "./objects/planes";
+import { KEEPERS, ORDER, type Player, type Team, whyNot } from "./rules";
 
 // --- Numbers worth playing with (seconds, unless it says otherwise) ---
 const TITLE_SPEED = 17; // page units per second
@@ -14,8 +16,6 @@ const OPENING = {
   pencil: 1.2, // when the pencil comes in to draw the pitch
 };
 const PITCH_DRAWING_SPEED = 34;
-const GRAVITY = 26;
-const BOUNCE = 0.5; // how much speed the ball keeps after each bounce
 
 // --- Renderer: draws the scene onto the page ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -58,25 +58,37 @@ const notebook = new Notebook(sharpness);
 const page = new Paper(sharpness); // the pitch, waiting under the cover
 page.group.position.y = PAGE_Y;
 const planes = new Planes();
-const pencil = new Pencil({ ink: notebook.ink, y: COVER_Y });
+const guide = new Guide(sharpness); // shows which keeper is whose, and where players can go
+guide.group.position.y = PAGE_Y;
 
-const BALL_RADIUS = 0.2;
-const ball = new THREE.Mesh(
-  new THREE.SphereGeometry(BALL_RADIUS, 32, 32),
-  new THREE.MeshStandardMaterial({ color: "#d9482b", roughness: 0.5 }),
+// The yellow pencil draws the title and the pitch. Then each player has their own.
+const pencil = new Pencil(
+  { ink: notebook.ink, y: COVER_Y },
+  { body: "#ffb81c", lead: "#35343a", ink: "52,50,58", restZ: -1.5 },
 );
-ball.castShadow = true;
-ball.visible = false;
+pencil.aim(-1, -5);
+const teamPencils: Record<Team, Pencil> = {
+  1: new Pencil(
+    { ink: page.ink, y: PAGE_Y + 0.01 },
+    { body: TEAM_COLORS[1], lead: TEAM_COLORS[1], ink: "38,88,176", restZ: 0.7, lean: [0.6, 0.65, -0.3] },
+  ),
+  2: new Pencil(
+    { ink: page.ink, y: PAGE_Y + 0.01 },
+    { body: TEAM_COLORS[2], lead: TEAM_COLORS[2], ink: "200,48,38", restZ: -5.3, lean: [0.6, 0.65, -0.3] },
+  ),
+};
 
-scene.add(desk, notebook.group, page.group, planes.group, pencil.model, ball);
+scene.add(desk, notebook.group, page.group, planes.group, guide.group);
+scene.add(pencil.model, teamPencils[1].model, teamPencils[2].model);
 
 // --- Game state: the facts about the current game ---
 const game = {
-  screen: "menu" as "menu" | "opening" | "playing",
+  screen: "menu" as "menu" | "opening" | "placing" | "ready",
   time: 0, // seconds since this screen began
-  player1: "",
-  player2: "",
-  ballSpeedY: 0,
+  names: { 1: "", 2: "" } as Record<Team, string>,
+  players: [] as Player[],
+  turn: 0, // how far through ORDER we are
+  pointer: null as { x: number; z: number } | null, // where the mouse is on the page
 };
 
 function goTo(screen: typeof game.screen) {
@@ -94,10 +106,10 @@ const mix = THREE.MathUtils.lerp;
 // --- Camera: where we look from ---
 // angle: 0 is level with the desk, 90 is straight above it.
 // width and height: how much of the desk must fit on screen.
-type View = { angle: number; width: number; height: number };
+type View = { angle: number; width: number; height: number; lookZ: number };
 const VIEWS = {
-  menu: { angle: 89.9, width: 9.6, height: 13 },
-  play: { angle: 62, width: 11, height: 12.8 },
+  menu: { angle: 89.9, width: 9.6, height: 13, lookZ: 0 },
+  play: { angle: 62, width: 12.5, height: 13.6, lookZ: -0.45 },
 };
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
 
@@ -107,15 +119,15 @@ function moveCamera(from: View, to: View, t: number) {
     Math.max(view.height, view.width / camera.aspect) / 2 / halfView;
   const angle = THREE.MathUtils.degToRad(mix(from.angle, to.angle, t));
   const distance = mix(distanceFor(from), distanceFor(to), t);
-  camera.position.set(0, Math.sin(angle) * distance, Math.cos(angle) * distance);
-  camera.lookAt(0, 0, 0);
+  const lookZ = mix(from.lookZ, to.lookZ, t);
+  camera.position.set(0, Math.sin(angle) * distance, lookZ + Math.cos(angle) * distance);
+  camera.lookAt(0, 0, lookZ);
 }
 
 // --- Menu ---
 const menu = document.querySelector<HTMLFormElement>("#menu")!;
 const player1Input = document.querySelector<HTMLInputElement>("#player1")!;
 const player2Input = document.querySelector<HTMLInputElement>("#player2")!;
-const names = document.querySelector<HTMLDivElement>("#names")!;
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function writeWord(word: string, z: number) {
@@ -143,9 +155,7 @@ function doodle() {
 menu.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page
   if (game.screen !== "menu") return;
-  game.player1 = player1Input.value.trim();
-  game.player2 = player2Input.value.trim();
-  names.textContent = `${game.player1} vs ${game.player2}`;
+  game.names = { 1: player1Input.value.trim(), 2: player2Input.value.trim() };
   menu.classList.add("leaving");
   menu.inert = true;
   startOpening();
@@ -161,8 +171,8 @@ function startOpening() {
   pencil.wait(OPENING.pencil - 0.45);
   pencil.run(() => (pencil.surface = { ink: page.ink, y: PAGE_Y + 0.01 }));
   pencil.draw(PITCH, { speed: PITCH_DRAWING_SPEED, width: 0.06 });
-  pencil.rest();
-  pencil.run(kickOff);
+  pencil.run(startPlacing);
+  pencil.leave();
 
   if (lessMotion.matches) {
     game.time = 100; // skip to the end
@@ -171,11 +181,100 @@ function startOpening() {
   }
 }
 
-function kickOff() {
-  goTo("playing");
-  names.hidden = false;
-  ball.visible = true;
-  ball.position.set(0, lessMotion.matches ? PAGE_Y + BALL_RADIUS : 5, 0);
+// --- Placing players, one at a time ---
+const hud = document.querySelector<HTMLDivElement>("#hud")!;
+const turnText = document.querySelector<HTMLDivElement>("#turn")!;
+const orderDots = document.querySelector<HTMLOListElement>("#order")!;
+const hint = document.querySelector<HTMLDivElement>("#hint")!;
+
+function startPlacing() {
+  goTo("placing");
+  guide.show(game.names);
+  hud.hidden = false;
+  for (const keeper of KEEPERS) addPlayer(keeper);
+  startTurn();
+}
+
+function addPlayer(player: Player) {
+  game.players.push(player);
+  if (!player.keeper) guide.addSpacing(player);
+  const { x, z, team } = player;
+  teamPencils[team].draw(playerMark(player), { x, z, speed: 9, width: 0.075 });
+  if (lessMotion.matches) teamPencils[team].finish();
+}
+
+function startTurn() {
+  const team = ORDER[game.turn];
+  for (const t of [1, 2] as Team[]) {
+    if (t !== team) teamPencils[t].rest();
+  }
+
+  orderDots.replaceChildren(
+    ...ORDER.map((t, i) => {
+      const dot = document.createElement("li");
+      dot.className = `team${t}${i < game.turn ? " done" : ""}${i === game.turn ? " now" : ""}`;
+      return dot;
+    }),
+  );
+
+  if (!team) {
+    goTo("ready");
+    guide.finishPlacing();
+    renderer.domElement.style.cursor = "";
+    turnText.textContent = "Both teams are ready";
+    turnText.className = "";
+    hint.textContent = "";
+    return;
+  }
+
+  const again = ORDER[game.turn - 1] === team;
+  turnText.textContent = `${game.names[team]}, place ${again ? "another" : "a"} player`;
+  turnText.className = `team${team}`;
+  const start = game.pointer ?? { x: 3.6, z: team === 1 ? 2.5 : -2.5 };
+  teamPencils[team].aim(start.x, start.z);
+}
+
+// Turn a position on the screen into a position on the page, by shooting a
+// straight line from the camera through the mouse and seeing where it lands.
+const raycaster = new THREE.Raycaster();
+const pagePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -PAGE_Y);
+function toPage(event: PointerEvent) {
+  const mouse = new THREE.Vector2(
+    (event.clientX / window.innerWidth) * 2 - 1,
+    1 - (event.clientY / window.innerHeight) * 2,
+  );
+  raycaster.setFromCamera(mouse, camera);
+  const hit = raycaster.ray.intersectPlane(pagePlane, new THREE.Vector3());
+  return hit && { x: hit.x, z: hit.z };
+}
+
+window.addEventListener("pointermove", (event) => {
+  game.pointer = toPage(event);
+});
+
+renderer.domElement.addEventListener("pointerup", (event) => {
+  if (game.screen !== "placing" || event.button !== 0) return;
+  game.pointer = toPage(event);
+  if (!game.pointer) return;
+  const { x, z } = game.pointer;
+  if (whyNot(x, z, game.players)) return;
+  addPlayer({ team: ORDER[game.turn], x, z, keeper: false });
+  game.turn++;
+  startTurn();
+});
+
+function updatePlacing() {
+  moveCamera(VIEWS.play, VIEWS.play, 1);
+  if (!game.pointer) return;
+  const { x, z } = game.pointer;
+  const team = ORDER[game.turn];
+  const problem = whyNot(x, z, game.players);
+  const nearPage = Math.abs(x) < 4.25 && Math.abs(z) < 6;
+
+  if (nearPage) teamPencils[team].aim(x, z);
+  guide.preview(nearPage ? { x, z, team, allowed: !problem } : null);
+  hint.textContent = nearPage && problem ? problem : "";
+  renderer.domElement.style.cursor = nearPage ? (problem ? "not-allowed" : "none") : "";
 }
 
 // --- What happens on each screen, every frame ---
@@ -191,28 +290,19 @@ function updateOpening() {
   page.curl(opened);
 }
 
-function updatePlaying(dt: number) {
-  moveCamera(VIEWS.play, VIEWS.play, 1);
-
-  // Gravity pulls the ball down, and the page pushes it back up.
-  game.ballSpeedY -= GRAVITY * dt;
-  ball.position.y += game.ballSpeedY * dt;
-  const ground = PAGE_Y + BALL_RADIUS;
-  if (ball.position.y < ground) {
-    ball.position.y = ground;
-    game.ballSpeedY = game.ballSpeedY < -1 ? -game.ballSpeedY * BOUNCE : 0;
-  }
-}
-
 // --- Game loop ---
 // dt = seconds since the last frame.
 function update(dt: number) {
   game.time += dt;
   pencil.update(dt);
+  teamPencils[1].update(dt);
+  teamPencils[2].update(dt);
+  guide.update(dt);
   planes.update(dt);
   if (game.screen === "menu") updateMenu();
   else if (game.screen === "opening") updateOpening();
-  else updatePlaying(dt);
+  else if (game.screen === "placing") updatePlacing();
+  else moveCamera(VIEWS.play, VIEWS.play, 1);
 }
 
 // --- Keep the picture matched to the window ---

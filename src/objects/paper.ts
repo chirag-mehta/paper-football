@@ -81,9 +81,9 @@ export class Ink {
   }
 
   // One grain of graphite. A pencil line is thousands of these.
-  mark(x: number, z: number, width: number) {
+  mark(x: number, z: number, width: number, color: string) {
     const spread = width * PIXELS_PER_UNIT * 0.5;
-    this.ctx.fillStyle = `rgba(52,50,58,${0.2 + Math.random() * 0.35})`;
+    this.ctx.fillStyle = `rgba(${color},${0.2 + Math.random() * 0.35})`;
     this.ctx.beginPath();
     this.ctx.arc(
       this.toPixelX(x) + (Math.random() - 0.5) * spread * 1.5,

@@ -56,13 +56,31 @@
       #menu { transition: opacity 180ms var(--ease-out), visibility 180ms; }
       #menu.leaving { opacity: 0; visibility: hidden; }
 
-      #names {
-        position: fixed; top: 20px; left: 0; right: 0; text-align: center;
-        font-size: 32px; color: #fbf5e6;
-        animation: arrive 400ms var(--ease-out);
+      #hud {
+        position: fixed; inset: 14px 0 auto; pointer-events: none;
+        display: grid; justify-items: center; gap: 4px;
+        color: #fbf5e6; animation: arrive 400ms var(--ease-out);
       }
+      #turn { font-size: 28px; line-height: 1.1; }
+      #turn.team1 { color: #a9c8ff; }
+      #turn.team2 { color: #ffb3a8; }
+      #order { display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
+      #order li {
+        width: 12px; height: 12px; box-sizing: border-box;
+        border: 2px solid var(--team); border-radius: 50%;
+      }
+      #order .team1 { --team: #7fabf5; }
+      #order .team2 { --team: #f58a7c; border-radius: 3px; }
+      #order .done { background: var(--team); }
+      #order .now { background: #fff; box-shadow: 0 0 0 3px var(--team); }
+      #hint {
+        position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+        padding: 4px 16px 6px; border-radius: 8px; font-size: 22px;
+        background: #3a383f; color: #fbf5e6; white-space: nowrap;
+      }
+      #hint:empty { display: none; }
       @media (prefers-reduced-motion: reduce) {
-        #menu > :not(h1), #names { animation: none; }
+        #menu > :not(h1), #hud { animation: none; }
       }
     </style>
   </head>
@@ -74,7 +92,11 @@
       <button>Start</button>
     </form>
 
-    <div id="names" hidden></div>
+    <div id="hud" hidden>
+      <div id="turn" role="status"></div>
+      <ol id="order" aria-hidden="true"></ol>
+      <div id="hint" role="status"></div>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
