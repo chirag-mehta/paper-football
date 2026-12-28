@@ -28,10 +28,15 @@ const OPENING = {
 };
 const PITCH_DRAWING_SPEED = 34;
 const FLICK = {
-  build: 0.9, // seconds of pressing until the pencil slips
-  surprise: 0.2, // how much that varies, so you never know exactly when. 0 = always the same
-  tilt: [2, 12], // degrees from upright: just resting, and about to slip
-  shake: [0.2, 2.2], // degrees your aim trembles: just resting, and about to slip
+  build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
+  slips: [27, 10], // how far the pencil can lean before it slips, in degrees: barely pressed, and fully pressed
+  surprise: 0.12, // how much that varies, so you never know exactly when. 0 = always the same
+  drag: 0.16, // how far to drag for the biggest lean, as a part of the window's height
+  farthest: 24, // the biggest lean your hand can ask for, in degrees
+  hand: 200, // how tightly the pencil follows your hand
+  sway: 15, // how quickly it stops swaying. Lower = wobblier
+  topple: 75, // how much pressing makes a leaning pencil want to fall further
+  shake: 1.4, // degrees it trembles when fully pressed
   mark: 0.65, // how long a mark it leaves, in page units
 };
 const RULER = {
@@ -129,11 +134,11 @@ const game = {
   players: [] as Player[],
   turn: 0, // how far through ORDER we are
   ball: kickOff(FIRST_KICK), // who has possession, and where
-  pressing: false,
-  pressure: 0, // from 0 up to the breaking point
-  breaking: 1, // the pressure at which the pencil slips this time
-  aimed: null as Point | null, // which way the mouse says
-  direction: null as Point | null, // which way the pencil will really go, with the trembling
+  grabbed: null as THREE.Vector2 | null, // where the mouse was when it grabbed the pencil, or null
+  pressure: 0, // from 0 to 1
+  luck: 1, // makes the pencil slip a little sooner or later each time
+  lean: new THREE.Vector2(), // how the pencil leans, in degrees across the page (x and z)
+  swing: new THREE.Vector2(), // how fast that is changing
   shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading"; ticks: number }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
@@ -259,7 +264,7 @@ function startTurn() {
   if (!team) {
     guide.finishPlacing();
     orderDots.hidden = true;
-    startMatch("Kick off! Point where you want to kick, then press and hold");
+    startMatch("Kick off! Grab the pencil and lean it back. The tip shoots out the other way");
     return;
   }
 
@@ -292,13 +297,13 @@ renderer.domElement.addEventListener("pointerup", (event) => {
 });
 renderer.domElement.addEventListener("pointerdown", (event) => {
   trackMouse(event);
-  if (event.button !== 0 || game.screen !== "aiming" || !view.ready) return;
-  game.pressing = true;
-  game.breaking = 1 + (Math.random() - 0.5) * 2 * FLICK.surprise;
+  if (event.button !== 0 || game.screen !== "aiming" || !overPencil()) return;
+  game.grabbed = game.mouse!.clone();
+  game.luck = 1 + (Math.random() - 0.5) * 2 * FLICK.surprise;
 });
-// Lift your finger before the pencil slips, and nothing happens.
+// Let go before the pencil slips, and nothing happens.
 for (const lifted of ["pointerup", "pointercancel", "blur"]) {
-  window.addEventListener(lifted, () => (game.pressing = false));
+  window.addEventListener(lifted, () => (game.grabbed = null));
 }
 
 function placePlayer() {
@@ -341,10 +346,10 @@ function blowWhistle(...blasts: number[]) {
 function giveBall(ball: Ball, message: string) {
   const { team } = ball;
   game.ball = ball;
-  game.direction = null;
-  game.aimed = null;
-  game.pressing = false;
+  game.grabbed = null;
   game.pressure = 0;
+  game.lean.set(0, 0);
+  game.swing.set(0, 0);
   goTo("aiming");
   sound.setMood("playing");
   sparks.clearPaper();
@@ -359,37 +364,77 @@ function giveBall(ball: Ball, message: string) {
   view.kick(ball);
 }
 
+// Is the mouse on the pencil of whoever has the ball?
+function overPencil() {
+  if (!game.mouse) return false;
+  const pencil = teamPencils[game.ball.team];
+  if (pencil.busy) return false;
+  const onScreen = (point: THREE.Vector3) => {
+    const { x, y } = point.project(view.camera);
+    return new THREE.Vector3((x * window.innerWidth) / 2, (y * window.innerHeight) / 2, 0);
+  };
+  const { x, z } = game.ball;
+  const body = new THREE.Line3(onScreen(new THREE.Vector3(x, PAGE_Y, z)), onScreen(pencil.top));
+  const mouse = new THREE.Vector3((game.mouse.x * window.innerWidth) / 2, (game.mouse.y * window.innerHeight) / 2, 0);
+  const nearest = body.closestPointToPoint(mouse, true, new THREE.Vector3());
+  return nearest.distanceTo(mouse) < window.innerHeight * 0.075;
+}
+
+// You hold the top of the pencil and press. Lean it one way, and the tip wants to shoot out the other way.
 function updateAiming(dt: number) {
   const { team, x, z } = game.ball;
+  const { grabbed, mouse, lean, swing } = game;
+  game.pressure = THREE.MathUtils.clamp(game.pressure + (grabbed ? dt / FLICK.build : -dt / 0.15), 0, 1);
 
-  // The kick goes from the ball towards the mouse. How far away the mouse is makes no difference.
-  const mouse = onPage(game.mouse);
-  if (mouse) {
-    const far = Math.hypot(mouse.x - x, mouse.z - z);
-    const towards = { x: (mouse.x - x) / far, z: (mouse.z - z) / far };
-    game.aimed = far > 0.4 && !leavesPitchAtOnce(game.ball, towards) ? towards : null;
+  // Where your hand wants the pencil: straight up, or leaning the way you drag.
+  const wanted = new THREE.Vector2();
+  if (grabbed && mouse) {
+    const right = ((mouse.x - grabbed.x) / 2) * view.camera.aspect;
+    const down = (grabbed.y - mouse.y) / 2;
+    const across = view.onScreen(right, 0, down).multiplyScalar(FLICK.farthest / FLICK.drag);
+    wanted.set(across.x, across.z).clampLength(0, FLICK.farthest);
   }
 
-  // Pressure builds while you press, and is gone as soon as you stop.
-  const pushing = game.pressing && game.aimed;
-  game.pressure = Math.max(game.pressure + (pushing ? dt / FLICK.build : -dt / 0.15), 0);
-  const strain = Math.min(game.pressure / game.breaking, 1);
+  // The pencil follows like it is on a spring, and pressing makes it want to fall over.
+  // Small steps, so that it behaves the same on slow and fast screens.
+  const steps = Math.ceil(dt * 240);
+  for (let i = 0; i < steps; i++) {
+    const step = dt / steps;
+    swing.addScaledVector(wanted.clone().sub(lean), FLICK.hand * step);
+    swing.addScaledVector(lean, FLICK.topple * game.pressure * step);
+    swing.multiplyScalar(1 - FLICK.sway * step);
+    lean.addScaledVector(swing, step);
+  }
 
-  const d = game.aimed && tremble(game.aimed, strain);
-  game.direction = d && !leavesPitchAtOnce(game.ball, d) ? d : game.aimed;
-  aim.point(game.direction);
-  feelTension(strain);
+  const leaning = lean.clone().add(tremble(game.pressure));
+  const angle = leaning.length();
+  const limit = THREE.MathUtils.lerp(FLICK.slips[0], FLICK.slips[1], game.pressure) * game.luck;
+  feelTension(game.pressure * (0.35 + 0.65 * Math.min(angle / limit, 1)));
 
-  // The pencil stands almost upright, with its top tipped away from where the point will go.
   const pencil = teamPencils[team];
-  const tilt = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(FLICK.tilt[0], FLICK.tilt[1], strain ** 2));
-  const lean = new THREE.Vector3(0, 1, 0);
-  if (d) lean.set(-d.x * Math.sin(tilt), Math.cos(tilt), -d.z * Math.sin(tilt));
-  pencil.hold(x, z, lean);
-  if (!pencil.busy) fingers[team].press(pencil.top, view.onScreen(0.8, 0, 0.6), strain);
-  renderer.domElement.style.cursor = game.aimed ? "crosshair" : "not-allowed";
+  const tilt = THREE.MathUtils.degToRad(angle);
+  const away = leaning.clone().normalize();
+  pencil.hold(x, z, new THREE.Vector3(away.x * Math.sin(tilt), Math.cos(tilt), away.y * Math.sin(tilt)));
+  if (!pencil.busy) {
+    const spot = pencil.top;
+    if (!grabbed) spot.y += 0.22 + Math.sin(game.time * 3) * 0.05; // hovering, ready to press
+    fingers[team].press(spot, view.onScreen(0.8, 0, 0.6), game.pressure);
+  }
+  renderer.domElement.style.cursor = grabbed ? "grabbing" : overPencil() ? "grab" : "";
 
-  if (game.direction && game.pressure >= game.breaking) flick(game.direction);
+  // It slips exactly opposite to the way it leans at that moment. There is no hidden luck in that.
+  const direction = { x: -away.x, z: -away.y };
+  if (grabbed && angle > limit && !leavesPitchAtOnce(game.ball, direction)) flick(direction);
+}
+
+// Your hand trembles more as you press harder.
+function tremble(pressure: number) {
+  if (lessMotion.matches) return new THREE.Vector2();
+  const t = game.time;
+  return new THREE.Vector2(
+    Math.sin(t * 61) * 0.6 + Math.sin(t * 23 + 1) * 0.4,
+    Math.sin(t * 53 + 2) * 0.6 + Math.sin(t * 29) * 0.4,
+  ).multiplyScalar(FLICK.shake * pressure ** 2);
 }
 
 // Everyone holds their breath: the crowd rises, the music sinks and the edges go dark.
@@ -400,20 +445,6 @@ function feelTension(strain: number) {
   tension.style.opacity = String(strain ** 2);
 }
 
-// Your hand trembles more as you press harder. There is no hidden luck: the kick goes
-// wherever the dots point at the moment the pencil slips.
-function tremble({ x, z }: Point, strain: number): Point {
-  if (lessMotion.matches) return { x, z };
-  const degrees = THREE.MathUtils.lerp(FLICK.shake[0], FLICK.shake[1], strain ** 2);
-  const t = game.time;
-  const wave = Math.sin(t * 11) * 0.5 + Math.sin(t * 37 + 1) * 0.2 + Math.sin(t * 66) * 0.3;
-  const angle = THREE.MathUtils.degToRad(degrees * wave);
-  return {
-    x: x * Math.cos(angle) - z * Math.sin(angle),
-    z: x * Math.sin(angle) + z * Math.cos(angle),
-  };
-}
-
 function flick(direction: Point) {
   const { team, x, z } = game.ball;
   const start = { x, z };
@@ -422,7 +453,7 @@ function flick(direction: Point) {
   game.shot = { ...shot, start, direction, length, step: "mark", ticks: 0 };
   goTo("shooting");
   hint.textContent = "";
-  game.pressing = false;
+  game.grabbed = null;
   aim.hide();
   renderer.domElement.style.cursor = "";
   teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots, view.onScreen(1, 0, 0));
@@ -442,7 +473,7 @@ function updateShooting() {
     teamPencils[game.ball.team].rest();
     if (!view.canSee(shot.end)) view.wholePitch(); // always see where it goes
   }
-  if (shot.step === "ruler" && view.ready) {
+  if (shot.step === "ruler") {
     shot.step = "reading";
     game.time = 0;
     ruler.lay(start, direction, length);
