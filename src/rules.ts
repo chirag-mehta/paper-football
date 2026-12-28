@@ -1,4 +1,4 @@
-// The rules of placing players. No drawing here, only decisions.
+// The rules of the game. No drawing here, only decisions.
 // Positions are in page units: (0, 0) is the centre spot, z = +5 is the bottom goal line.
 
 export type Team = 1 | 2;
@@ -10,10 +10,11 @@ export const PITCH_HEIGHT = 10;
 export const CENTRE_RADIUS = 1;
 export const BOX_WIDTH = 3.2; // the penalty boxes
 export const BOX_DEPTH = 1.3;
-export const GOAL_WIDTH = 1.6;
+export const GOAL_WIDTH = 2.2;
 
 // --- Players ---
 export const PLAYER_RADIUS = 0.2;
+export const KEEPER_REACH = 0.56; // from the middle of a keeper to the end of a stick hand
 export const MIN_DISTANCE = 0.9; // between the middles of two players
 
 // Player 1 starts, but the last two pairs flip so that player 1 also gets the last word.
@@ -40,4 +41,62 @@ export function whyNot(x: number, z: number, players: Player[]): string | null {
 
   const tooClose = players.some((p) => Math.hypot(p.x - x, p.z - z) < MIN_DISTANCE);
   return tooClose ? "Too close to another player" : null;
+}
+
+// --- Shooting ---
+export const FIRST_KICK: Team = 1;
+export const otherTeam = (team: Team): Team => (team === 1 ? 2 : 1);
+
+type Point = { x: number; z: number };
+export type Shot = {
+  end: Point; // where the pencil line stops
+  result:
+    | { kind: "player"; player: Player } // whoever it hits has the ball, on either team
+    | { kind: "goal"; scorer: Team }
+    | { kind: "out" };
+};
+
+// Follow a straight line until it hits something. direction must have length 1.
+export function shoot(from: Point, direction: Point, players: Player[], shooter: Player | null): Shot {
+  // Where does the line leave the pitch?
+  const toSide = direction.x === 0 ? Infinity : (Math.sign(direction.x) * PITCH_WIDTH / 2 - from.x) / direction.x;
+  const toEnd = direction.z === 0 ? Infinity : (Math.sign(direction.z) * PITCH_HEIGHT / 2 - from.z) / direction.z;
+  let distance = Math.min(toSide, toEnd);
+  let hit: Player | null = null;
+
+  // Is anyone in the way before that? Keep the nearest.
+  for (const player of players) {
+    if (player === shooter) continue;
+    const d = distanceTo(player, from, direction);
+    if (d < distance) {
+      distance = d;
+      hit = player;
+    }
+  }
+
+  const at = (d: number) => ({ x: from.x + direction.x * d, z: from.z + direction.z * d });
+  if (hit) return { end: at(distance), result: { kind: "player", player: hit } };
+  if (toEnd <= toSide && Math.abs(at(toEnd).x) < GOAL_WIDTH / 2) {
+    const scorer: Team = direction.z < 0 ? 1 : 2; // the top goal belongs to player 2
+    return { end: at(distance + 0.35), result: { kind: "goal", scorer } };
+  }
+  return { end: at(distance + 0.3), result: { kind: "out" } };
+}
+
+// How far along the line is this player? Infinity if the line misses them.
+function distanceTo(player: Player, from: Point, direction: Point): number {
+  const x = player.x - from.x;
+  const z = player.z - from.z;
+  const along = x * direction.x + z * direction.z; // closest point on the line
+  const missBy = Math.abs(x * direction.z - z * direction.x);
+  let nearest = Infinity;
+  if (along > 0 && missBy < PLAYER_RADIUS) {
+    nearest = along - Math.sqrt(PLAYER_RADIUS ** 2 - missBy ** 2);
+  }
+  if (player.keeper && direction.z !== 0) {
+    const reachArms = z / direction.z; // where the line crosses the outstretched arms
+    const armX = direction.x * reachArms - x;
+    if (reachArms > 0 && Math.abs(armX) < KEEPER_REACH) nearest = Math.min(nearest, reachArms);
+  }
+  return nearest;
 }

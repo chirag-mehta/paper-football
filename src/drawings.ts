@@ -98,7 +98,7 @@ export function playerMark(player: Player) {
       : cross(0, 0, 0.18) + cross(0.02, 0.01, 0.17);
   // Keepers stretch out two stick arms, with fingers.
   const arms =
-    "M-0.22 0 L-0.58 -0.05 M-0.58 -0.05 L-0.68 -0.16 M-0.58 -0.05 L-0.71 -0.04 M-0.58 -0.05 L-0.67 0.08 " +
-    "M0.22 0 L0.58 -0.05 M0.58 -0.05 L0.68 -0.16 M0.58 -0.05 L0.71 -0.04 M0.58 -0.05 L0.67 0.08";
+    "M-0.21 0 L-0.46 -0.03 M-0.46 -0.03 L-0.55 -0.12 M-0.46 -0.03 L-0.56 -0.02 M-0.46 -0.03 L-0.54 0.08 " +
+    "M0.21 0 L0.46 -0.03 M0.46 -0.03 L0.55 -0.12 M0.46 -0.03 L0.56 -0.02 M0.46 -0.03 L0.54 0.08";
   return player.keeper ? mark + arms : mark;
 }
