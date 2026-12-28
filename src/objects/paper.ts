@@ -121,7 +121,8 @@ export class Ink {
 
 export class Paper {
   readonly group = new THREE.Group();
-  readonly ink: Ink;
+  readonly ink: Ink; // the pitch and the players
+  readonly shots: Ink; // the lines from flicks, wiped after each goal
   private geometry = new THREE.PlaneGeometry(PAGE_WIDTH, PAGE_HEIGHT, 50, 72);
 
   constructor(maxAnisotropy: number) {
@@ -142,8 +143,12 @@ export class Paper {
     const marks = new THREE.Mesh(this.geometry, this.ink.material);
     marks.position.y = 0.004;
     marks.receiveShadow = true;
+    this.shots = new Ink(maxAnisotropy);
+    const shotMarks = new THREE.Mesh(this.geometry, this.shots.material);
+    shotMarks.position.y = 0.005;
+    shotMarks.receiveShadow = true;
 
-    this.group.add(sheet, marks);
+    this.group.add(sheet, marks, shotMarks);
     this.curl(0);
   }
 
