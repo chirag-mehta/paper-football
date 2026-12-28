@@ -68,9 +68,11 @@ export const kickOff = (team: Team): Ball => ({ team, player: null, x: 0, z: 0, 
 // Player 1 attacks the top goal, player 2 the bottom one.
 export const attackingEnd = (team: Team) => (team === 1 ? -1 : 1) * (PITCH_HEIGHT / 2);
 
-// From the edge of the pitch, you can't kick straight off it.
-export function leavesPitchAtOnce(from: Point, direction: Point) {
-  return distanceToEdges(from, direction).nearest < 0.01;
+// A kick-off has to go back into your own half. From the edge of the pitch, you can't kick straight off it.
+export function mayKick(ball: Ball, direction: Point) {
+  const forward = direction.z * Math.sign(attackingEnd(ball.team));
+  if (ball.restart === "kick-off" && forward > -0.05) return false;
+  return distanceToEdges(ball, direction).nearest >= 0.01;
 }
 
 function distanceToEdges(from: Point, direction: Point) {

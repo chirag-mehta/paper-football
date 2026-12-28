@@ -14,6 +14,9 @@ const PITCH = { angle: 62, width: 17, height: 19.6, lookZ: -0.9 };
 // Page units from the player. A little to the left, so the upright pencil does not hide the goal.
 const KICK = { behind: 6.5, above: 6, left: 1.8 };
 
+// At a kick-off the ball goes backwards, so step back until your whole half is in the picture.
+const KICK_OFF = { behind: 10.8, above: 10.2, left: 1.2 };
+
 const GLIDE = 4; // higher = faster camera
 
 const mix = THREE.MathUtils.lerp;
@@ -111,10 +114,12 @@ export class View {
     const far = goal.distanceTo(spot);
     const forward = goal.sub(spot).normalize();
     const room = Math.max(1, 1.25 / this.camera.aspect); // step back in narrow windows
-    const from = spot.clone().addScaledVector(forward, -KICK.behind * room);
-    from.y = KICK.above * room;
-    from.x += forward.z * KICK.left;
-    from.z -= forward.x * KICK.left;
+    const place = ball.restart === "kick-off" ? KICK_OFF : KICK;
+    const from = spot.clone().addScaledVector(forward, -place.behind * room);
+    from.y = place.above * room;
+    from.x += forward.z * place.left;
+    from.z -= forward.x * place.left;
+    if (place === KICK_OFF) return { from, to: spot.addScaledVector(forward, -1.5) };
     return { from, to: spot.addScaledVector(forward, 1.9 + far * 0.12) }; // look up more when the goal is far
   }
 

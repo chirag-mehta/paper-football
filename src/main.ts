@@ -14,7 +14,7 @@ import { Scoreboard } from "./objects/scoreboard";
 import { Sparks } from "./objects/sparks";
 import {
   type Ball, FIRST_KICK, GOALS_TO_WIN, KEEPERS, MIN_DISTANCE, ORDER, type Player, type Point, type Shot, type Team,
-  attackingEnd, kickOff, leavesPitchAtOnce, otherTeam, shoot, whyNot,
+  attackingEnd, kickOff, mayKick, otherTeam, shoot, whyNot,
 } from "./rules";
 import { Practice } from "./practice";
 import { Sound } from "./sound";
@@ -54,7 +54,8 @@ const ROLL = {
   speedUp: 0.2, // seconds
   slowDown: 1.6, // page units before the end
 };
-const KICK_OFF = "Kick off! You can't score straight from it";
+const KICK_OFF = "Kick off! Play it back to your team";
+const STUBBORN = 2; // degrees: how far the pencil gives if you lean it the wrong way at a kick-off
 const GOAL_SECONDS = 3.4;
 const OLE = 3; // passes in a row before the crowd shouts at every one
 const PATIENCE = 12; // seconds before the crowd claps you on
@@ -280,7 +281,7 @@ function startTurn() {
   if (!team) {
     guide.finishPlacing();
     orderDots.hidden = true;
-    startMatch("Kick off! Grab the pencil and lean it back. The tip shoots out the other way");
+    startMatch("Kick off! Push the pencil away from you, and the ball shoots back to your team");
     return;
   }
 
@@ -432,6 +433,7 @@ function giveBall(ball: Ball, message: string) {
   teamPencils[otherTeam(team)].rest();
   view.kick(ball);
   football.place(ball);
+  guide.kickOff(ball.restart === "kick-off" ? team : null);
 }
 
 // Is the mouse on the pencil of whoever has the ball?
@@ -465,6 +467,11 @@ function updateAiming(dt: number) {
     wanted.set(across.x, across.z).clampLength(0, FLICK.farthest);
   }
 
+  // A kick-off goes backwards, so the pencil may only lean forwards. Waiting, it nods that way to show you.
+  const forward = game.ball.restart === "kick-off" ? Math.sign(attackingEnd(team)) : 0;
+  if (forward && !grabbed) wanted.y = forward * (lessMotion.matches ? 6 : 6 + 5 * Math.sin(game.time * 3));
+  guide.refuse(forward ? THREE.MathUtils.clamp((-wanted.y * forward - STUBBORN) / 8, 0, 1) : 0);
+
   // The pencil follows like it is on a spring, and pressing makes it want to fall over.
   // Small steps, so that it behaves the same on slow and fast screens.
   const steps = Math.ceil(dt * 240);
@@ -474,6 +481,10 @@ function updateAiming(dt: number) {
     swing.addScaledVector(lean, FLICK.topple * game.pressure * step);
     swing.multiplyScalar(1 - FLICK.sway * step);
     lean.addScaledVector(swing, step);
+    if (forward && lean.y * forward < -STUBBORN) {
+      lean.y = -STUBBORN * forward;
+      swing.y = 0;
+    }
   }
 
   // Take your time, and the crowd entertains itself. Take longer, and it claps you on.
@@ -506,7 +517,7 @@ function updateAiming(dt: number) {
 
   // It slips exactly opposite to the way it leans at that moment. There is no hidden luck in that.
   const direction = { x: -away.x, z: -away.y };
-  if (grabbed && angle > limit && !leavesPitchAtOnce(game.ball, direction)) flick(direction);
+  if (grabbed && angle > limit && mayKick(game.ball, direction)) flick(direction);
 }
 
 // Your hand trembles more as you press harder.
@@ -528,6 +539,7 @@ function feelTension(strain: number) {
 }
 
 function flick(direction: Point) {
+  guide.kickOff(null);
   const { team, x, z } = game.ball;
   const start = { x, z };
   const shot = shoot(game.ball, direction, game.players);
