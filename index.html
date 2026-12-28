@@ -169,8 +169,22 @@
         background: #3a383f; color: #fbf5e6; white-space: nowrap;
       }
       #hint:empty { display: none; }
+      #quick {
+        position: fixed; right: 76px; bottom: 16px; display: flex; align-items: center; gap: 9px;
+        padding: 3px 18px 6px 14px; font-size: 24px; cursor: pointer;
+        background: #ffd84d; border: 2.5px solid var(--pencil);
+        border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
+        transition: transform 160ms var(--ease-out); animation: arrive 400ms var(--ease-out);
+      }
+      #quick[hidden] { display: none; }
+      #quick:active { transform: scale(0.96); }
+      #quick:focus-visible { outline: 3px solid #fbf5e6; outline-offset: 3px; }
+      @media (hover: hover) and (pointer: fine) {
+        #quick:hover { transform: rotate(-1.5deg) scale(1.04); }
+        #quick:active { transform: scale(0.96); }
+      }
       @media (prefers-reduced-motion: reduce) {
-        #menu > :not(h1), #hud, #turn span, #score, #goal span, #result { animation: none; }
+        #menu > :not(h1), #hud, #quick, #turn span, #score, #goal span, #result { animation: none; }
         #whistle.blowing { animation: arrive 1100ms reverse; }
       }
     </style>
@@ -210,6 +224,13 @@
         <circle cx="60" cy="60" r="9" fill="#3a383f" />
       </svg>
     </div>
+    <button id="quick" hidden>
+      <svg viewBox="0 0 34 26" width="34" height="26" fill="none" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+        <path d="M10 4C15 4 17 8 16 11 15 16 10 17 7 15 3 12 4 5 10 4" stroke="#2f66c4" />
+        <path d="M20 12L31 23M31 12L20 23" stroke="#d2402f" />
+      </svg>
+      <span></span>
+    </button>
     <button id="sound" aria-label="Sound" title="Sound on or off">
       <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 12 H10 L17 6 V26 L10 20 H5 Z" fill="currentColor" />

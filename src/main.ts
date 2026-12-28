@@ -2,6 +2,7 @@ import * as THREE from "three";
 import "@fontsource/patrick-hand";
 import { GOALS, PITCH, playerMark } from "./drawings";
 import { Intro } from "./intro";
+import { lineUp } from "./lineup";
 import { Fans } from "./objects/crowd";
 import { Finger } from "./objects/finger";
 import { BALL_RADIUS, Football } from "./objects/football";
@@ -29,6 +30,7 @@ const OPENING = {
   card: [1.3, 3.5], // when the two names come and go
 };
 const SETTLE = 0.45; // a moment for each new player, before the next one is placed
+const QUICK = { speed: 45, admire: 0.7 }; // placing everyone at once: page units per second, and a moment to look at them
 const PITCH_DRAWING_SPEED = 44; // page units per second
 const FLICK = {
   build: 1.3, // seconds of pressing until your finger is pushing as hard as it can
@@ -145,6 +147,7 @@ const game = {
   score: { 1: 0, 2: 0 } as Record<Team, number>,
   players: [] as Player[],
   turn: 0, // how far through ORDER we are
+  filling: null as number | null, // how many players the game still has to draw, if it is placing them for you
   placed: null as (Point & { settling: boolean; time: number }) | null, // the player that was just drawn
   ball: kickOff(FIRST_KICK), // who has possession, and where
   grabbed: null as THREE.Vector2 | null, // where the mouse was when it grabbed the pencil, or null
@@ -262,10 +265,10 @@ function startPlacing() {
   startTurn();
 }
 
-function addPlayer(player: Player) {
+function addPlayer(player: Player, speed = 9) {
   game.players.push(player);
   const { x, z, team } = player;
-  teamPencils[team].draw(playerMark(player), { x, z, speed: 9, width: 0.075 });
+  teamPencils[team].draw(playerMark(player), { x, z, speed, width: 0.075 });
   if (lessMotion.matches) teamPencils[team].finish();
 }
 
@@ -278,6 +281,8 @@ function startTurn() {
   }
 
   showOrder(game.turn, game.turn);
+  quickButton.hidden = !team;
+  quickButton.querySelector("span")!.textContent = game.turn ? "Place the rest for us" : "Place them for us";
 
   if (!team) {
     guide.finishPlacing();
@@ -289,6 +294,38 @@ function startTurn() {
   const again = ORDER[game.turn - 1] === team;
   announceTurn(team, `${game.names[team]}, place ${again ? "another" : "a"} player`);
   teamPencils[team].aim(3.6, team === 1 ? 2.5 : -2.5);
+}
+
+// For anyone who can't wait to kick: both pencils place everyone who is left, at the same time.
+const quickButton = document.querySelector<HTMLButtonElement>("#quick")!;
+quickButton.addEventListener("click", () => {
+  if (game.screen !== "placing" || game.filling !== null) return;
+  let done = game.turn + (game.placed?.settling ? 1 : 0); // someone may still be on their way
+  game.placed = null;
+  quickButton.hidden = true;
+  guide.preview(null);
+  hint.textContent = "";
+  renderer.domElement.style.cursor = "";
+  announceTurn(ORDER[game.turn], "Here they come!");
+  game.filling = ORDER.length - done;
+  for (const player of lineUp(game.players, ORDER.slice(done))) {
+    addPlayer(player, QUICK.speed);
+    teamPencils[player.team].run(() => {
+      sparks.snap(player, player.team);
+      sound.place();
+      showOrder(++done, -1);
+      game.filling!--;
+      game.time = 0;
+    });
+  }
+  for (const team of [1, 2] as Team[]) teamPencils[team].rest();
+});
+
+function updateFilling() {
+  if (game.filling || game.time < QUICK.admire) return;
+  game.filling = null;
+  game.turn = ORDER.length;
+  startTurn();
 }
 
 // The row of dots: how many players are on the page, and whose turn it is.
@@ -337,7 +374,7 @@ for (const lifted of ["pointerup", "pointercancel", "blur"]) {
 
 function placePlayer() {
   const spot = onPage(game.mouse);
-  if (game.placed?.settling || !spot || whyNot(spot.x, spot.z, game.players)) return;
+  if (game.filling !== null || game.placed?.settling || !spot || whyNot(spot.x, spot.z, game.players)) return;
   addPlayer({ team: ORDER[game.turn], x: spot.x, z: spot.z, keeper: false });
   game.placed = { x: spot.x, z: spot.z, settling: true, time: 0 };
   guide.preview(null);
@@ -365,6 +402,7 @@ function settle(dt: number) {
 }
 
 function updatePlacing(dt: number) {
+  if (game.filling !== null) return updateFilling();
   if (game.placed?.settling) return settle(dt);
   const spot = onPage(game.mouse);
   if (!spot) return;
