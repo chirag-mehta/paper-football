@@ -11,11 +11,14 @@ const MENU = { angle: 89.9, width: 12.4, height: 16.8, lookZ: 0 };
 // The very start: low behind the pencil, looking up the cover at the title.
 const LOW = { x: -0.3, above: 11.5, behind: 14, lookZ: 0.75 };
 const PITCH = { angle: 62, width: 17, height: 19.6, lookZ: -0.9 };
-// Page units from the player. A little to the left, so the upright pencil does not hide the goal.
-const KICK = { behind: 6.5, above: 6, left: 1.8 };
+// Page units from the player. Straight behind, so that up on the screen is straight at the goal,
+// and high enough to see over the pencil.
+// Close to the goal it rises, so that your hand does not hide the keeper.
+const KICK = { behind: 6.6, above: 7.6 };
+const CLOSE = { distance: 7, rise: 1.4 }; // how close, and how much higher for every unit closer
 
 // At a kick-off the ball goes backwards, so step back until your whole half is in the picture.
-const KICK_OFF = { behind: 10.8, above: 10.2, left: 1.2 };
+const KICK_OFF = { behind: 10.8, above: 10.2 };
 
 const GLIDE = 4; // higher = faster camera
 
@@ -116,9 +119,7 @@ export class View {
     const room = Math.max(1, 1.25 / this.camera.aspect); // step back in narrow windows
     const place = ball.restart === "kick-off" ? KICK_OFF : KICK;
     const from = spot.clone().addScaledVector(forward, -place.behind * room);
-    from.y = place.above * room;
-    from.x += forward.z * place.left;
-    from.z -= forward.x * place.left;
+    from.y = (place.above + Math.max(CLOSE.distance - far, 0) * CLOSE.rise) * room;
     if (place === KICK_OFF) return { from, to: spot.addScaledVector(forward, -1.5) };
     return { from, to: spot.addScaledVector(forward, 1.9 + far * 0.12) }; // look up more when the goal is far
   }
