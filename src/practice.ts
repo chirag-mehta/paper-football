@@ -2,13 +2,14 @@ import { playerMark } from "./drawings";
 import type { Football } from "./objects/football";
 import { COVER_SCALE } from "./objects/notebook";
 import type { Pencil } from "./objects/pencil";
-import type { Point, Team } from "./rules";
+import { type Point, type Team, otherTeam } from "./rules";
 
 // While the menu waits, the pencils sketch little moves on the cover, and the ball shows how
 // they go: past the other team, from player to player, and into the goal.
 
 const PLACE = { x: 0, z: 4.35 * COVER_SCALE, width: 9.6, height: 3 }; // under the label
-const GOAL = { x: 4.25, depth: 0.45, half: 0.75 };
+const GOAL = { x: 4.25, depth: 0.45, half: 1 };
+const KEEPER = { x: 3.8, z: 0.12 }; // a little too far from the side the shot goes to
 const PASS_SPEED = 8; // page units per second
 const PAUSE = 0.3; // seconds, with each player
 const ADMIRE = 1.6; // seconds, before the next move
@@ -20,17 +21,17 @@ const MOVES: Move[] = [
   {
     attackers: [{ x: -3.9, z: 0.9 }, { x: -1.4, z: -0.95 }, { x: 1.3, z: 0.85 }],
     defenders: [{ x: -2.4, z: 0.8 }, { x: 0, z: -0.85 }, { x: 2.7, z: -0.4 }],
-    finish: { x: 4.5, z: 0.35 },
+    finish: { x: 4.5, z: 0.72 },
   },
   {
     attackers: [{ x: -3.9, z: -0.9 }, { x: 1, z: 0.95 }],
-    defenders: [{ x: -2.2, z: 0.8 }, { x: -0.4, z: -0.55 }, { x: 2.7, z: 1 }],
-    finish: { x: 4.5, z: -0.35 },
+    defenders: [{ x: -2.2, z: 0.8 }, { x: -0.4, z: -0.55 }, { x: 2.6, z: -0.1 }],
+    finish: { x: 4.5, z: 0.72 },
   },
   {
     attackers: [{ x: -3.3, z: 0.1 }, { x: 0.4, z: 1.05 }, { x: 1.7, z: -0.95 }],
     defenders: [{ x: -1.3, z: -0.4 }, { x: -0.1, z: -0.95 }, { x: 2.9, z: 0.4 }],
-    finish: { x: 4.5, z: -0.3 },
+    finish: { x: 4.5, z: -0.72 },
   },
 ];
 
@@ -98,8 +99,11 @@ export class Practice {
         }
         teamPencils[t].rest();
       };
+      const other = otherTeam(team);
+      const keeper = at({ x: KEEPER.x, z: -Math.sign(move.finish.z) * KEEPER.z });
+      teamPencils[other].draw(playerMark({ team: other, ...keeper, keeper: true }, true), { ...keeper, speed: 11, width: 0.075 });
       draw(team, move.attackers);
-      draw(team === 1 ? 2 : 1, move.defenders);
+      draw(other, move.defenders);
     });
   }
 }

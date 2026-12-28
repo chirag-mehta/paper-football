@@ -47,7 +47,8 @@ export const PITCH =
   `M${-goal} ${h} L${-goal} ${h + 0.5} L${goal} ${h + 0.5} L${goal} ${h}`;
 
 // --- Players: team 1 is a circle, team 2 is a cross. Drawn twice to look scribbled. ---
-export function playerMark(player: Player) {
+// sideways: for a keeper whose goal is on the left or the right.
+export function playerMark(player: Player, sideways = false) {
   const mark =
     player.team === 1
       ? circle(0, 0, 0.19) + circle(0.015, 0.01, 0.17)
@@ -56,5 +57,6 @@ export function playerMark(player: Player) {
   const arms =
     "M-0.21 0 L-0.46 -0.03 M-0.46 -0.03 L-0.55 -0.12 M-0.46 -0.03 L-0.56 -0.02 M-0.46 -0.03 L-0.54 0.08 " +
     "M0.21 0 L0.46 -0.03 M0.46 -0.03 L0.55 -0.12 M0.46 -0.03 L0.56 -0.02 M0.46 -0.03 L0.54 0.08";
-  return player.keeper ? mark + arms : mark;
+  if (!player.keeper) return mark;
+  return mark + (sideways ? arms.replace(/(-?[\d.]+) (-?[\d.]+)/g, "$2 $1") : arms); // swap x and z
 }
