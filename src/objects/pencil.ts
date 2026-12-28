@@ -119,7 +119,7 @@ export class Pencil {
     private style: PencilStyle,
   ) {
     this.model = buildModel(style);
-    this.resting = { x: 5.4, y: RADIUS, z: style.restZ, flip: 0, rest: 1 };
+    this.resting = { x: 7.5, y: RADIUS, z: style.restZ, flip: 0, rest: 1 };
     this.pose = { ...this.resting };
     this.place();
   }

@@ -8,7 +8,7 @@ import { type Ball, type Point, attackingEnd } from "./rules";
 // width and height: how much of the desk must fit on screen.
 // lookZ: how far down the page we look. Looking past the middle leaves room for text at the top.
 const MENU = { angle: 89.9, width: 9.6, height: 13, lookZ: 0 };
-const PITCH = { angle: 62, width: 12.5, height: 13.6, lookZ: -0.45 };
+const PITCH = { angle: 62, width: 13.5, height: 15.6, lookZ: -0.75 };
 // Page units from the player. A little to the left, so the upright pencil does not hide the goal.
 const KICK = { behind: 6.5, above: 6, left: 1.8 };
 

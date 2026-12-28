@@ -46,6 +46,9 @@ const RULER = {
   pause: 0.5, // a moment to see what it hit
 };
 const GOAL_SECONDS = 3.4;
+const OLE = 3; // passes in a row before the crowd shouts at every one
+const PATIENCE = 12; // seconds before the crowd claps you on
+const WAVE_CHANCE = 0.3; // of a Mexican wave, on a turn where you take your time
 
 // --- Renderer: draws the scene onto the page ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -96,7 +99,7 @@ const ruler = new Ruler(sharpness); // shows where a flick sent the ball
 ruler.group.position.y = PAGE_Y;
 
 const scoreboard = new Scoreboard(sharpness);
-notebook.stickInside(scoreboard.mesh, 2.1, 0);
+notebook.stickInside(scoreboard.mesh, 4.2, 0); // past the fans
 
 // The yellow pencil draws the title and the pitch. Then each player has their own.
 const pencil = new Pencil(
@@ -139,6 +142,9 @@ const game = {
   luck: 1, // makes the pencil slip a little sooner or later each time
   lean: new THREE.Vector2(), // how the pencil leans, in degrees across the page (x and z)
   swing: new THREE.Vector2(), // how fast that is changing
+  passes: 0, // in a row, without losing the ball
+  touched: 0, // when the pencil was last held, on this turn
+  waveAt: Infinity, // when to start a Mexican wave, on this turn
   shot: null as (Shot & { start: Point; direction: Point; length: number; step: "mark" | "ruler" | "reading"; ticks: number }) | null,
   mouse: null as THREE.Vector2 | null, // where the mouse is on the screen, from -1 to 1
 };
@@ -329,8 +335,21 @@ function updatePlacing() {
 }
 
 function startMatch(message: string) {
+  game.passes = 0;
+  fans.arrive();
+  followMatch();
   blowWhistle(0.55);
   giveBall(game.ball, message);
+}
+
+// The banners, the tempo and the empty seats all depend on the score.
+function followMatch() {
+  fans.follow(game.names, game.score, GOALS_TO_WIN);
+  sound.follow(game.names, game.score[1] + game.score[2]);
+}
+function sing(team: Team | null) {
+  sound.sing(team);
+  fans.singing = team;
 }
 
 // The referee: a sound, and a little whistle that shakes on screen.
@@ -353,7 +372,9 @@ function giveBall(ball: Ball, message: string) {
   goTo("aiming");
   sound.setMood("playing");
   sparks.clearPaper();
-  fans.watch(attackingEnd(team));
+  sing(team);
+  game.touched = 0;
+  game.waveAt = Math.random() < WAVE_CHANCE ? 3.5 : Infinity;
 
   announceTurn(team, `${game.names[team]}'s turn`);
   hint.textContent = message;
@@ -405,6 +426,18 @@ function updateAiming(dt: number) {
     swing.multiplyScalar(1 - FLICK.sway * step);
     lean.addScaledVector(swing, step);
   }
+
+  // Take your time, and the crowd entertains itself. Take longer, and it claps you on.
+  if (grabbed) {
+    game.touched = game.time;
+    game.waveAt = Infinity;
+  }
+  if (game.time > game.waveAt) {
+    game.waveAt = Infinity;
+    fans.wave();
+    sound.gasp();
+  }
+  sound.clapping = game.time - game.touched > PATIENCE;
 
   const leaning = lean.clone().add(tremble(game.pressure));
   const angle = leaning.length();
@@ -459,6 +492,7 @@ function flick(direction: Point) {
   teamPencils[team].slip(start, direction, Math.min(FLICK.mark, length), page.shots, view.onScreen(1, 0, 0));
   fingers[team].letGo();
   feelTension(0);
+  sing(null); // everyone watches the ball
   sound.kick();
   sparks.snap(start, team);
 }
@@ -494,8 +528,9 @@ function updateShooting() {
 
 function finishShot({ result }: Shot) {
   if (result.kind === "ball") {
+    const message = describe(result.ball);
     react(result.ball);
-    giveBall(result.ball, describe(result.ball));
+    giveBall(result.ball, game.passes >= OLE ? `Olé! ${game.passes} passes in a row` : message);
     return;
   }
   const { scorer } = result;
@@ -505,11 +540,14 @@ function finishShot({ result }: Shot) {
   goalText.className = `team${scorer}`;
   goalText.hidden = false;
   game.ball = kickOff(otherTeam(scorer));
+  game.passes = 0;
   goTo("goal");
+  followMatch();
   sound.setMood("goal");
   sound.cheer();
+  sound.groan();
+  sing(scorer);
   blowWhistle(0.9);
-  fans.watch(attackingEnd(scorer));
   fans.celebrate(scorer, GOAL_SECONDS + 0.5);
   sparks.throwPaper(attackingEnd(scorer), scorer);
   view.wholePitch();
@@ -519,14 +557,19 @@ function finishShot({ result }: Shot) {
 
 // What the referee and the crowd make of it.
 function react({ team, restart }: Ball) {
-  if (restart) {
-    blowWhistle(0.22);
-    if (restart === "corner") sound.applaud();
-    else sound.groan();
-  } else if (team === game.ball.team) {
+  const kicker = game.ball.team;
+  const kept = team === kicker && !restart;
+  game.passes = kept ? game.passes + 1 : 0;
+  if (restart) blowWhistle(0.22);
+
+  if (game.passes >= OLE) {
+    sound.ole();
+    fans.celebrate(team, 1);
+  } else if (kept || restart === "corner") {
     sound.applaud();
   } else {
-    sound.groan();
+    sound.groan(); // a waste, or a steal
+    if (!restart) sound.cheer(0.35);
   }
 }
 
@@ -571,6 +614,7 @@ function showWinner(winner: Team) {
   goTo("won");
   sound.setMood("won");
   sound.cheer();
+  sing(winner);
   blowWhistle(0.3, 0.3, 1);
   fans.celebrate(winner, 8);
   sparks.throwPaper(attackingEnd(winner), winner);
@@ -643,7 +687,6 @@ function update(dt: number) {
   aim.update(dt);
   ruler.update(dt);
   planes.update(dt);
-  fans.update(dt);
   sparks.update(dt);
   sound.update(pencil.scribbling || teamPencils[1].scribbling || teamPencils[2].scribbling);
   if (game.screen === "menu") updateMenu();
@@ -654,6 +697,7 @@ function update(dt: number) {
   else if (game.screen === "goal") updateGoal();
 
   view.update(dt);
+  fans.update(dt, view.camera.position, sound.beats);
   scoreboard.fade(Boolean(scoreText.hidden), dt);
 }
 

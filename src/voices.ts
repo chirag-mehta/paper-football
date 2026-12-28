@@ -4,6 +4,7 @@
 type Vowel = [number, number, number]; // the three frequencies that make a mouth shape
 const AH: Vowel = [760, 1200, 2550];
 const AY: Vowel = [560, 1750, 2500];
+const EE: Vowel = [300, 2250, 3000];
 const OH: Vowel = [470, 860, 2450];
 const OOH: Vowel = [340, 760, 2300];
 const AW: Vowel = [610, 930, 2500];
@@ -135,7 +136,18 @@ function loopable(buffer: AudioBuffer, overlap: number) {
 const anyone = () => (Math.random() < 0.65 ? between(150, 280) : between(280, 460));
 
 export async function recordCrowd() {
-  const [murmur, cheer, groan, ooh, applause, chant] = await Promise.all([
+  // One sung note at 220 Hz. Playing it faster or slower gives every other note.
+  const sung = (mouth: Vowel) =>
+    record(0.7, (ctx) => {
+      for (let i = 0; i < 26; i++) {
+        const pitch = pick([110, 220, 220, 220]) * between(0.985, 1.015);
+        shout(ctx, {
+          start: between(0, 0.04), length: between(0.45, 0.64), mouth, attack: 0.05,
+          pitch: [pitch * 0.96, pitch, pitch], loudness: between(0.2, 0.4),
+        });
+      }
+    });
+  const [murmur, cheer, groan, ooh, applause, clap, jeer, ah, ay, ee, oh, oo] = await Promise.all([
     // Always there: people talking and calling out
     record(11, (ctx) => {
       rush(ctx, [[0.01, 0.5], [3, 0.7], [7, 0.45], [11, 0.55]], 650);
@@ -181,17 +193,39 @@ export async function recordCrowd() {
       }
     }),
     record(1.9, (ctx) => claps(ctx, 170, 0, 1.8)),
-    // One sung "oh" at 220 Hz. Playing it faster or slower gives every other note.
-    record(0.75, (ctx) => {
-      for (let i = 0; i < 26; i++) {
-        const pitch = pick([110, 220, 220, 220]) * between(0.985, 1.015);
+    record(0.3, (ctx) => claps(ctx, 45, 0, 0.05)), // everyone claps once, together
+    // Booing and whistling, to put a kicker off
+    record(5, (ctx) => {
+      rush(ctx, [[0.1, 0.5], [5, 0.5]], 420);
+      for (let i = 0; i < 110; i++) {
+        const pitch = anyone() * 0.8;
         shout(ctx, {
-          start: between(0, 0.04), length: between(0.5, 0.68), mouth: OH, attack: 0.05,
-          pitch: [pitch * 0.96, pitch, pitch], loudness: between(0.2, 0.4),
+          start: between(0, 3.6), length: between(0.9, 1.4), mouth: pick([OOH, OOH, OH]),
+          pitch: [pitch, pitch * 0.92], loudness: between(0.15, 0.4),
+        });
+      }
+      for (let i = 0; i < 16; i++) {
+        const pitch = between(1700, 2600);
+        shout(ctx, {
+          start: between(0, 4.2), length: between(0.35, 0.8), mouth: [pitch, pitch * 1.02, pitch * 1.05],
+          pitch: [pitch * 0.8, pitch, pitch * 0.9], loudness: between(0.02, 0.06),
         });
       }
     }),
+    sung(AH), sung(AY), sung(EE), sung(OH), sung(OOH),
   ]);
-  return { murmur: loopable(murmur, 1), cheer, groan, ooh, applause, chant };
+  const vowels: Record<string, AudioBuffer> = { a: ah, e: ay, i: ee, y: ee, o: oh, u: oo };
+  return { murmur: loopable(murmur, 1), jeer: loopable(jeer, 1), cheer, groan, ooh, applause, clap, vowels };
 }
 export type Crowd = Awaited<ReturnType<typeof recordCrowd>>;
+
+// Which vowels are in a name, one for each beat of it: "Chirag" is "i", "a".
+// The crowd sings these, so it sounds like they are shouting the name.
+export function syllables(name: string) {
+  const plain = (text: string) => text.toLowerCase().normalize("NFD").replace(/[^a-z ]/g, "").trim().split(/\s+/)[0];
+  const word = plain(name);
+  const silent = !/é(\s|$)/i.test(name.normalize("NFC")); // but not in "José"
+  const spoken = silent && word.length > 3 ? word.replace(/([^aeiouy])e$/, "$1") : word; // the "e" in "Mike" is silent
+  const found = (spoken.match(/[aeiouy]+/g) ?? ["o"]).map((vowels) => vowels[0]);
+  return found.slice(0, 4);
+}

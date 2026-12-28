@@ -1,4 +1,5 @@
-import { type Crowd, noise, recordCrowd } from "./voices";
+import type { Team } from "./rules";
+import { type Crowd, noise, recordCrowd, syllables } from "./voices";
 
 // Every sound in the game. Nothing is a recording: it is all worked out by the browser.
 
@@ -6,18 +7,19 @@ import { type Crowd, noise, recordCrowd } from "./voices";
 const LOUDNESS = { crowd: 0.95, music: 0.65, effects: 0.95 };
 
 // --- The music: 16 steps to a bar ---
-const BEATS_PER_MINUTE = 116;
+const BEATS_PER_MINUTE = { start: 112, perGoal: 2.5 }; // a close match gets faster and faster
 const KICK = "x..x....x.x.....";
 const CLAP = "....x.......x.x.";
 const HAT = "..x...x...x...x.";
 // Steps up from A, one number per half note. "." is a rest.
 const BASS = [0, 0, -4, -4, 3, 3, -2, -2]; // one for each half bar, over four bars
-const CHANT: [number, number][] = [ // [step, note] over four bars
-  [0, 0], [4, 3], [8, 5], [12, 3], [16, 0], [22, 0], [24, 3],
-  [32, 7], [36, 5], [40, 3], [44, 5], [48, 3], [54, 2], [56, 0],
-];
-const STEPS = 64; // the four bars
-
+type Song = [number, number][]; // [step, note]
+const STEPS = 64; // four bars
+// Each side has its own song.
+const SONGS: Record<Team, Song> = {
+  1: [[0, 0], [4, 3], [8, 5], [12, 3], [16, 0], [22, 0], [24, 3], [32, 7], [36, 5], [40, 3], [44, 5], [48, 3], [54, 2], [56, 0]],
+  2: [[0, 7], [3, 7], [6, 5], [8, 3], [12, 0], [16, 3], [19, 3], [22, 5], [24, 3], [32, 7], [35, 7], [38, 10], [40, 7], [44, 5], [48, 3], [54, 0], [56, 0]],
+};
 export type Mood = "menu" | "placing" | "playing" | "goal" | "won";
 const MOODS: Record<Mood, { music: number; crowd: number; chant: boolean }> = {
   menu: { music: 0.75, crowd: 0.1, chant: false },
@@ -39,6 +41,11 @@ export class Sound {
   private hiss!: AudioBuffer;
   private crowd: Crowd | null = null;
   private recording = recordCrowd(); // starts at once, so it is ready by kick-off
+  private jeering!: GainNode;
+  private singers: Team | null = null;
+  private names: Record<Team, string[]> = { 1: ["o"], 2: ["o"] };
+  private tempo = BEATS_PER_MINUTE.start;
+  clapping = false; // everyone together, to get behind a player who is taking their time
   private murmur: AudioBufferSourceNode | null = null;
   private mood: Mood = "menu";
   private strain = 0;
@@ -78,6 +85,7 @@ export class Sound {
     this.crowdBus = gain(0, this.crowdTone);
     this.musicTone = tone(gain(LOUDNESS.music, this.master), 12000);
     this.musicBus = gain(0, this.musicTone);
+    this.jeering = gain(0, this.master);
     this.hiss = noise(ctx, 2);
 
     // Pencil on paper: always running, turned up only while something is drawn.
@@ -101,6 +109,11 @@ export class Sound {
       this.murmur.loop = true;
       this.murmur.connect(this.crowdBus);
       this.murmur.start();
+      const jeer = ctx.createBufferSource();
+      jeer.buffer = crowd.jeer;
+      jeer.loop = true;
+      jeer.connect(this.jeering);
+      jeer.start();
     });
     document.addEventListener("visibilitychange", () => (document.hidden ? ctx.suspend() : ctx.resume()));
   }
@@ -116,7 +129,28 @@ export class Sound {
     this.settle(mood === "goal" ? 0.05 : 0.5);
   }
 
-  // The finger pressing down. The music sinks away, the crowd rises, and a drum rolls faster and faster.
+  // Who is playing, and how many goals there have been.
+  follow(names: Record<Team, string>, goals: number) {
+    this.names = { 1: syllables(names[1]), 2: syllables(names[2]) };
+    this.tempo = BEATS_PER_MINUTE.start + BEATS_PER_MINUTE.perGoal * goals;
+  }
+
+  // Whose fans are singing. They start from the top of their song.
+  sing(team: Team | null) {
+    if (team === this.singers) return;
+    this.singers = team;
+    this.step = 0;
+  }
+
+  // Beats of music played so far, for anything that should move in time with it.
+  get beats() {
+    if (!this.ctx) return performance.now() / 520;
+    return this.played - ((this.stepTime - this.ctx.currentTime) * this.tempo) / 60;
+  }
+  private played = 0;
+
+  // The finger pressing down. The music sinks away, the crowd rises, a drum rolls faster and
+  // faster, and the other team's fans boo.
   tension(strain: number) {
     if (strain === this.strain) return;
     this.strain = strain;
@@ -133,6 +167,7 @@ export class Sound {
     ease(this.musicTone.frequency, 12000 * (1 - strain) ** 3 + 260);
     ease(this.crowdBus.gain, crowd + strain * 0.6);
     ease(this.crowdTone.frequency, (this.mood === "goal" ? 6000 : 1500) + strain * 3500);
+    ease(this.jeering.gain, strain * 0.35);
     if (this.murmur) ease(this.murmur.playbackRate, 1 + strain * 0.18);
   }
 
@@ -147,7 +182,8 @@ export class Sound {
     while (this.stepTime < now + 0.15) {
       this.playStep(this.step, this.stepTime);
       this.step = (this.step + 1) % (STEPS * 2);
-      this.stepTime += 60 / BEATS_PER_MINUTE / 4;
+      this.stepTime += 60 / this.tempo / 4;
+      this.played += 0.25;
     }
     if (this.strain > 0.05 && now > this.nextRoll) {
       this.drum(now, 75 + this.strain * 40, 0.1 + this.strain * 0.35, this.effects);
@@ -163,13 +199,30 @@ export class Sound {
     const note = BASS[Math.floor((step % STEPS) / 8)];
     if (beat % 4 !== 2) this.pluck(at, 55 * 2 ** (note / 12), beat % 8 === 0 ? 0.42 : 0.25);
 
-    // The crowd sings every other time round, so it stays special.
-    if (!this.crowd) return;
-    const singing = MOODS[this.mood].chant ? step < STEPS || this.mood !== "playing" : false;
-    if (!singing) return;
-    for (const [when, pitch] of CHANT) {
-      if (when === step % STEPS) this.play(this.crowd.chant, 0.5, this.musicBus, 2 ** (pitch / 12), at);
+    const { crowd, singers } = this;
+    if (!crowd) return;
+    if (this.clapping && beat % 4 === 0) this.play(crowd.clap, 0.8, this.effects, 1, at);
+    if (!singers || !MOODS[this.mood].chant || this.clapping) return;
+    const loudness = 0.7;
+    const bar = Math.floor(step / 16);
+
+    // Four bars of their song, two bars of the player's name with claps, then two bars to breathe.
+    if (bar < 4) {
+      for (const [when, note] of SONGS[singers]) {
+        if (when === step) this.play(crowd.vowels.o, loudness, this.musicBus, 2 ** (note / 12), at);
+      }
+    } else if (bar < 6 || this.mood === "goal" || this.mood === "won") {
+      const name = this.names[singers];
+      const gap = name.length > 2 ? 2 : 4;
+      const last = (name.length - 1) * gap;
+      if (beat <= last && beat % gap === 0) this.syllable(name[beat / gap], beat === last ? 3 : 5, loudness * 1.2, at);
+      if (beat === 10 || beat === 12 || beat === 14) this.play(crowd.clap, loudness * 0.8, this.musicBus, 1, at);
     }
+  }
+
+  private syllable(vowel: string, note: number, loudness: number, at: number) {
+    this.burst(at, 3200, 0.04, loudness * 0.3, this.musicBus, 0.7); // the consonant
+    this.play(this.crowd!.vowels[vowel], loudness, this.musicBus, 2 ** (note / 12), at + 0.02);
   }
 
   // --- One-off sounds ---
@@ -247,6 +300,16 @@ export class Sound {
   }
   applaud() {
     if (this.crowd) this.play(this.crowd.applause, 0.5, this.effects);
+  }
+  // What a crowd shouts when its team keeps passing and nobody can get the ball.
+  ole() {
+    const { crowd } = this;
+    if (!crowd) return;
+    this.now((at) => {
+      this.play(crowd.vowels.o, 1, this.effects, 1, at);
+      this.play(crowd.vowels.e, 1.2, this.effects, 1.26, at + 0.24);
+      this.play(crowd.vowels.e, 0.7, this.effects, 1.19, at + 0.5);
+    });
   }
 
   // --- What they are made of ---
